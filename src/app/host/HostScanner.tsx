@@ -26,6 +26,7 @@ type CheckedInBooking = {
 
 export default function HostScanner() {
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const scanHandledRef = useRef(false);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [accessCode, setAccessCode] = useState("");
   const [hostLabel, setHostLabel] = useState("");
@@ -33,6 +34,7 @@ export default function HostScanner() {
   const [listSearch, setListSearch] = useState("");
   const [activeView, setActiveView] = useState<"scan" | "list">("scan");
   const [cameraActive, setCameraActive] = useState(false);
+  const [scannerPaused, setScannerPaused] = useState(false);
   const [manualCode, setManualCode] = useState("");
   const [booking, setBooking] = useState<ScannedBooking | null>(null);
   const [message, setMessage] = useState("");
@@ -121,7 +123,9 @@ export default function HostScanner() {
       await scanner.stop();
     }
     scannerRef.current = null;
+    scanHandledRef.current = false;
     setCameraActive(false);
+    setScannerPaused(false);
   }
 
   async function lookUpTicket(code: string) {
@@ -157,14 +161,26 @@ export default function HostScanner() {
       const { Html5Qrcode } = await import("html5-qrcode");
       const scanner = new Html5Qrcode("qr-reader");
       scannerRef.current = scanner;
+      scanHandledRef.current = false;
       await scanner.start(
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 240, height: 240 } },
         (decodedText) => {
-          void stopCamera().then(() => lookUpTicket(decodedText)).catch((error: unknown) => {
-            console.error("Could not stop the QR scanner.", error);
-            setMessage("The camera could not be stopped. Please refresh and try again.");
-          });
+          if (scanHandledRef.current) return;
+          scanHandledRef.current = true;
+          try {
+            scanner.pause();
+            setScannerPaused(true);
+            void lookUpTicket(decodedText);
+          } catch (error) {
+            console.error("Could not pause the QR scanner after decoding a ticket.", error);
+            void stopCamera()
+              .then(() => lookUpTicket(decodedText))
+              .catch((stopError: unknown) => {
+                console.error("Could not stop the QR scanner.", stopError);
+                setMessage("The camera could not be stopped. Please refresh and try again.");
+              });
+          }
         },
         () => undefined,
       );
@@ -211,8 +227,20 @@ export default function HostScanner() {
 
   function resetResult() {
     setBooking(null);
-    setMessage("");
     setManualCode("");
+    if (scannerRef.current && scannerPaused) {
+      try {
+        scannerRef.current.resume();
+        scanHandledRef.current = false;
+        setScannerPaused(false);
+        setMessage("");
+      } catch (error) {
+        console.error("Could not resume the QR scanner.", error);
+        setMessage("Scanning could not resume. Please stop and restart the camera.");
+      }
+    } else {
+      setMessage("");
+    }
   }
 
   useEffect(() => {
@@ -369,6 +397,12 @@ export default function HostScanner() {
             </div>
           )}
         </div>
+
+        {scannerPaused && !booking && !busy && (
+          <button className="button button-outline" type="button" onClick={resetResult}>
+            Resume scanning
+          </button>
+        )}
 
         {!booking && (
           <form

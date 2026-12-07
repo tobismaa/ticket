@@ -622,6 +622,17 @@ input::placeholder { color: #716e64; opacity: 1; }
 .saved-code-cell { min-width: 150px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .saved-code-cell code { max-width: 180px; overflow-wrap: anywhere; color: #e7dcc6; font-size: 9px; }
 .saved-code-cell .table-action { color: var(--gold-light); }
+.invitation-modal-backdrop { position: fixed; z-index: 1000; inset: 0; padding: 20px; display: grid; place-items: center; background: rgba(0,0,0,.78); }
+.invitation-modal { width: min(100%, 820px); max-height: 90vh; overflow: auto; padding: clamp(18px, 4vw, 30px); border: 1px solid rgba(201,166,107,.4); background: #1b1b17; box-shadow: 0 24px 80px rgba(0,0,0,.45); }
+.invitation-modal-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin-bottom: 18px; }
+.invitation-modal-header > div { display: grid; gap: 7px; }
+.invitation-modal-header h2 { margin: 0; color: #eee8dc; font-family: var(--serif); font-size: 25px; font-weight: 400; }
+.invitation-modal-header > div > p:last-child { margin: 0; color: var(--muted); font-size: 10px; }
+.invitation-modal-close { width: 36px; height: 36px; flex: 0 0 36px; border: 1px solid var(--line); background: transparent; color: var(--foreground); font-size: 23px; cursor: pointer; }
+.invitation-modal-table { max-height: 52vh; overflow: auto; }
+.invitation-modal-table code { color: #eee8dc; font-size: 11px; letter-spacing: .1em; }
+.invitation-modal-actions { margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px; }
+.invitation-modal-actions .button { justify-content: center; }
 .admin-search { max-width: 250px; min-height: 39px; font-size: 10px; }
 .admin-empty { padding: 18px 0 4px; color: var(--muted); font-size: 11px; }
 .host-toolbar { display: flex; justify-content: space-between; align-items: center; margin: -5px 0 13px; padding: 10px 13px; border: 1px solid var(--line); color: var(--muted); font-size: 10px; }
