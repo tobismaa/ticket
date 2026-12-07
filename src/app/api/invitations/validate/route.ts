@@ -37,13 +37,16 @@ export async function POST(request: Request) {
 
     const ticketType = snapshot.get("ticketType");
     const allocationType = snapshot.get("allocationType") ?? "regular";
+    const invitedBy = snapshot.get("assignedTo");
     if (
       (ticketType !== "single" && ticketType !== "couple") ||
-      (allocationType !== "vip" && allocationType !== "regular")
+      (allocationType !== "vip" && allocationType !== "regular") ||
+      typeof invitedBy !== "string" ||
+      !invitedBy.trim()
     ) {
-      throw new Error("The invitation code has an invalid ticket type.");
+      throw new Error("The invitation code data is invalid.");
     }
-    return NextResponse.json({ ticketType, allocationType });
+    return NextResponse.json({ ticketType, allocationType, invitedBy: invitedBy.trim() });
   } catch (error) {
     if (error instanceof FirebaseConfigurationError) {
       return NextResponse.json({ error: error.message }, { status: 503 });

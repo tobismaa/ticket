@@ -23,6 +23,7 @@ const emptyGuest = (): Guest => ({ name: "", gender: "" });
 export default function Home() {
   const [ticketType, setTicketType] = useState<"single" | "couple" | null>(null);
   const [allocationType, setAllocationType] = useState<"vip" | "regular" | null>(null);
+  const [invitedBy, setInvitedBy] = useState("");
   const [guests, setGuests] = useState<Guest[]>([emptyGuest()]);
   const [phone, setPhone] = useState("");
   const [invitationCode, setInvitationCode] = useState("");
@@ -46,12 +47,15 @@ export default function Home() {
       const result = (await response.json()) as {
         ticketType?: "single" | "couple";
         allocationType?: "vip" | "regular";
+        invitedBy?: string;
         error?: string;
       };
       if (
         !response.ok ||
         (result.ticketType !== "single" && result.ticketType !== "couple") ||
-        (result.allocationType !== "vip" && result.allocationType !== "regular")
+        (result.allocationType !== "vip" && result.allocationType !== "regular") ||
+        typeof result.invitedBy !== "string" ||
+        !result.invitedBy.trim()
       ) {
         throw new Error(result.error ?? "That invitation code could not be verified.");
       }
@@ -59,6 +63,7 @@ export default function Home() {
       setInvitationCode(code);
       setTicketType(result.ticketType);
       setAllocationType(result.allocationType);
+      setInvitedBy(result.invitedBy);
       setGuests(Array.from({ length: result.ticketType === "couple" ? 2 : 1 }, emptyGuest));
     } catch (verificationError) {
       setError(
@@ -116,6 +121,7 @@ export default function Home() {
     setTicket(null);
     setTicketType(null);
     setAllocationType(null);
+    setInvitedBy("");
     setInvitationCode("");
     setPhone("");
     setGuests([emptyGuest()]);
@@ -124,6 +130,7 @@ export default function Home() {
   function changeInvitationCode() {
     setTicketType(null);
     setAllocationType(null);
+    setInvitedBy("");
     setInvitationCode("");
     setPhone("");
     setGuests([emptyGuest()]);
@@ -331,6 +338,10 @@ export default function Home() {
                     <div>
                       <span className="detail-label">ALLOCATION</span>
                       <strong>{allocationType === "vip" ? "VIP" : "Regular"}</strong>
+                    </div>
+                    <div>
+                      <span className="detail-label">INVITED BY</span>
+                      <strong>{invitedBy}</strong>
                     </div>
                     <button className="quiet-button" type="button" onClick={changeInvitationCode}>
                       Change code

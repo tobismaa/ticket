@@ -780,6 +780,14 @@ input::placeholder { color: #716e64; opacity: 1; }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+@media (max-width: 900px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 @keyframes snow-fall {
   to { transform: translate3d(var(--snow-drift), 110vh, 0) rotate(360deg); }
 }
