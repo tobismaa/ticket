@@ -952,7 +952,7 @@ export default function AdminDashboard() {
               <div>
                 <p className="eyebrow"><span /> ALLOCATED TICKETS</p>
                 <h2 id="allocated-tickets-title">Tickets for {selectedInvitationHolder}</h2>
-                <p>Only available codes can be copied or revoked.</p>
+                <p>Redeemed codes remain visible; only available codes can be copied or revoked.</p>
               </div>
               <button
                 className="invitation-modal-close"

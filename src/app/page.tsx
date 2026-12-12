@@ -18,9 +18,61 @@ type Ticket = {
   attendees: Guest[];
 };
 
+type RegistrationStep = "landing" | "code" | "ticket" | "details";
+
 const emptyGuest = (): Guest => ({ name: "", gender: "" });
 
+function TicketDetails({
+  ticket,
+  onAnotherBooking,
+}: {
+  ticket: Ticket;
+  onAnotherBooking: () => void;
+}) {
+  return (
+    <div className="ticket-confirmation" aria-live="polite">
+      <div className="confirmation-icon" aria-hidden="true">✓</div>
+      <p className="eyebrow"><span /> YOU’RE ON THE LIST</p>
+      <h3 id="ticket-modal-title">Your evening <em>awaits.</em></h3>
+      <p className="confirmation-copy">
+        Keep this QR ticket safe. The host will scan it when you arrive.
+      </p>
+      <div className="ticket-preview">
+        <div className="ticket-qr-wrap">
+          <Image
+            className="ticket-qr"
+            src={ticket.qrCode}
+            alt="Your unique ticket QR code"
+            width={280}
+            height={280}
+            unoptimized
+          />
+        </div>
+        <div className="ticket-meta">
+          <span className="detail-label">
+            {ticket.ticketType === "couple" ? "COUPLE TICKET" : "SINGLE TICKET"}
+          </span>
+          <strong>Table {String(ticket.tableNumber).padStart(2, "0")}</strong>
+          <span className="ticket-guests">
+            {ticket.allocationType === "vip" ? "VIP" : "Regular"} · Seats {ticket.seatAssignments.join(", ")}
+          </span>
+          <span className="ticket-guests">
+            {ticket.attendees.map((guest) => guest.name).join(" & ")}
+          </span>
+        </div>
+      </div>
+      <a className="button button-gold confirmation-download" href={ticket.qrCode} download="kingdom-banquet-ticket.png">
+        Download QR ticket <span aria-hidden="true">↓</span>
+      </a>
+      <button className="quiet-button" type="button" onClick={onAnotherBooking}>
+        Make another reservation
+      </button>
+    </div>
+  );
+}
+
 export default function Home() {
+  const [step, setStep] = useState<RegistrationStep>("landing");
   const [ticketType, setTicketType] = useState<"single" | "couple" | null>(null);
   const [allocationType, setAllocationType] = useState<"vip" | "regular" | null>(null);
   const [invitedBy, setInvitedBy] = useState("");
@@ -28,6 +80,7 @@ export default function Home() {
   const [phone, setPhone] = useState("");
   const [invitationCode, setInvitationCode] = useState("");
   const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [ticketModalOpen, setTicketModalOpen] = useState(false);
   const [error, setError] = useState("");
   const [verifyingCode, setVerifyingCode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -65,6 +118,7 @@ export default function Home() {
       setAllocationType(result.allocationType);
       setInvitedBy(result.invitedBy);
       setGuests(Array.from({ length: result.ticketType === "couple" ? 2 : 1 }, emptyGuest));
+      setStep("ticket");
     } catch (verificationError) {
       setError(
         verificationError instanceof Error
@@ -106,6 +160,7 @@ export default function Home() {
       }
 
       setTicket(result);
+      setTicketModalOpen(true);
     } catch (submissionError) {
       setError(
         submissionError instanceof Error
@@ -119,12 +174,15 @@ export default function Home() {
 
   function startAnotherBooking() {
     setTicket(null);
+    setTicketModalOpen(false);
+    setStep("landing");
     setTicketType(null);
     setAllocationType(null);
     setInvitedBy("");
     setInvitationCode("");
     setPhone("");
     setGuests([emptyGuest()]);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function changeInvitationCode() {
@@ -135,12 +193,20 @@ export default function Home() {
     setPhone("");
     setGuests([emptyGuest()]);
     setError("");
+    setStep("code");
+  }
+
+  function startRegistration() {
+    setStep("code");
+    requestAnimationFrame(() => {
+      document.getElementById("reserve")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   }
 
   return (
     <main>
       <header className="site-header">
-        <a className="brand" href="#" aria-label="Kingdom Banquet home">
+        <a className="brand" href="#" aria-label="Kingdom Banquet home" onClick={() => setStep("landing")}>
           <span className="brand-mark">
             <Image
               src="/images/new-covenant-logo.webp"
@@ -154,10 +220,16 @@ export default function Home() {
             <strong>KINGDOM BANQUET</strong>
           </span>
         </a>
-        <nav className="header-nav" aria-label="Main navigation">
-          <a href="#experience">The evening</a>
-          <a href="#details">Event details</a>
-        </nav>
+        {step === "landing" ? (
+          <nav className="header-nav" aria-label="Main navigation">
+            <a href="#experience">The evening</a>
+            <a href="#details">Event details</a>
+          </nav>
+        ) : (
+          <button className="header-link header-back" type="button" onClick={startAnotherBooking}>
+            ← Back to event
+          </button>
+        )}
         <div className="header-actions">
           <a className="header-link" href="/host">
             Host check-in <span aria-hidden="true">↗</span>
@@ -166,6 +238,8 @@ export default function Home() {
         </div>
       </header>
 
+      {step === "landing" && (
+      <>
       <section className="hero">
         <div className="hero-copy">
           <p className="eyebrow"><span /> NEW COVENANT CHURCH · OKORO CENTER</p>
@@ -182,9 +256,9 @@ export default function Home() {
             thanksgiving, delicious dinner, worship, and great conversations.
           </p>
           <div className="hero-actions">
-            <a className="button button-gold" href="#reserve">
-              Reserve your place <span aria-hidden="true">↗</span>
-            </a>
+            <button className="button button-gold" type="button" onClick={startRegistration}>
+              Next <span aria-hidden="true">→</span>
+            </button>
             <a className="text-link" href="#experience">
               Discover the evening <span aria-hidden="true">↓</span>
             </a>
@@ -261,15 +335,29 @@ export default function Home() {
           </article>
         </div>
       </section>
+      </>
+      )}
 
-      <section className="booking-section" id="reserve">
+      {step !== "landing" && (
+      <section className="booking-section registration-section" id="reserve">
         <div className="booking-intro">
           <p className="eyebrow"><span /> YOUR PLACE IS WAITING</p>
-          <h2>Save your seat<br />at <em>the banquet.</em></h2>
+          <h2>{step === "code" ? <>Your invitation<br />to <em>the evening.</em></> : step === "ticket" ? <>Your ticket,<br /><em>your table.</em></> : <>A place at<br /><em>the table.</em></>}</h2>
           <p>
-            Join us on December 26 for the Kingdom Banquet. Reserve your place
-            and receive your personal QR ticket and table assignment.
+            Join us on December 26 for an evening of fellowship, dinner, worship,
+            and celebration. Your invitation will guide your reservation.
           </p>
+          <ol className="journey-steps" aria-label="Reservation progress">
+            <li className={step === "code" ? "active" : ["ticket", "details"].includes(step) ? "complete" : ""}>
+              <span>01</span><strong>Invitation</strong>
+            </li>
+            <li className={step === "ticket" ? "active" : step === "details" ? "complete" : ""}>
+              <span>02</span><strong>Ticket</strong>
+            </li>
+            <li className={step === "details" ? "active" : ""}>
+              <span>03</span><strong>Your details</strong>
+            </li>
+          </ol>
           <div className="booking-assurance">
             <span aria-hidden="true">◈</span>
             Your details are only used to manage this reservation.
@@ -278,59 +366,38 @@ export default function Home() {
 
         <div className="booking-card">
           {ticket ? (
-            <div className="ticket-confirmation" aria-live="polite">
-              <div className="confirmation-icon" aria-hidden="true">✓</div>
-              <p className="eyebrow"><span /> YOU’RE ON THE LIST</p>
-              <h3>Your evening <em>awaits.</em></h3>
-              <p className="confirmation-copy">
-                Keep this QR ticket safe. The host will scan it when you arrive.
-              </p>
-              <div className="ticket-preview">
-                <div className="ticket-qr-wrap">
-                  {/* The QR is generated from a random ticket code, never personal details. */}
-                  <Image
-                    className="ticket-qr"
-                    src={ticket.qrCode}
-                    alt="Your unique ticket QR code"
-                    width={280}
-                    height={280}
-                    unoptimized
-                  />
-                </div>
-                <div className="ticket-meta">
-                  <span className="detail-label">
-                    {ticket.ticketType === "couple" ? "COUPLE TICKET" : "SINGLE TICKET"}
-                  </span>
-                  <strong>Table {String(ticket.tableNumber).padStart(2, "0")}</strong>
-                  <span className="ticket-guests">
-                    {ticket.allocationType === "vip" ? "VIP" : "Regular"} · Seats {ticket.seatAssignments.join(", ")}
-                  </span>
-                  <span className="ticket-guests">
-                    {ticket.attendees.map((guest) => guest.name).join(" & ")}
-                  </span>
-                </div>
+            ticketModalOpen ? (
+              <div className="ticket-ready" aria-live="polite">
+                <div className="confirmation-icon" aria-hidden="true">✓</div>
+                <p className="eyebrow"><span /> RESERVATION CONFIRMED</p>
+                <h3>Your ticket is ready.</h3>
+                <p className="confirmation-copy">Your QR ticket and table details are open. Save the ticket before the event.</p>
+                <button className="button button-gold submit-button" type="button" onClick={() => setTicketModalOpen(true)}>
+                  View my QR ticket <span aria-hidden="true">↗</span>
+                </button>
+                <button className="quiet-button" type="button" onClick={startAnotherBooking}>
+                  Make another reservation
+                </button>
               </div>
-              <a className="button button-gold confirmation-download" href={ticket.qrCode} download="kingdom-banquet-ticket.png">
-                Download QR ticket <span aria-hidden="true">↓</span>
-              </a>
-              <button className="quiet-button" type="button" onClick={startAnotherBooking}>
-                Make another reservation
-              </button>
-            </div>
+            ) : (
+              <TicketDetails ticket={ticket} onAnotherBooking={startAnotherBooking} />
+            )
           ) : (
             <>
-              {ticketType ? (
+              <div key={step} className="wizard-stage">
+              <div className="wizard-progress" aria-label={`Step ${step === "code" ? 1 : step === "ticket" ? 2 : 3} of 3`}>
+                <span className={step === "code" ? "current" : "complete"} />
+                <span className={step === "ticket" ? "current" : step === "details" ? "complete" : ""} />
+                <span className={step === "details" ? "current" : ""} />
+                <small>STEP {step === "code" ? "01" : step === "ticket" ? "02" : "03"} OF 03</small>
+              </div>
+              {step === "details" && ticketType ? (
                 <>
                   <div className="form-heading">
-                    <span className="form-step">02 <i /> 02</span>
-                    <h3>Complete your reservation</h3>
-                    <p>Your ticket type is set by your invitation code.</p>
+                    <h3>Tell us who’s coming</h3>
+                    <p>Add the guest details for your invitation.</p>
                   </div>
                   <div className="invitation-summary">
-                    <div>
-                      <span className="detail-label">INVITATION CODE</span>
-                      <strong>{invitationCode}</strong>
-                    </div>
                     <div>
                       <span className="detail-label">TICKET TYPE</span>
                       <strong>{ticketType === "couple" ? "Couple" : "Single"}</strong>
@@ -343,9 +410,6 @@ export default function Home() {
                       <span className="detail-label">INVITED BY</span>
                       <strong>{invitedBy}</strong>
                     </div>
-                    <button className="quiet-button" type="button" onClick={changeInvitationCode}>
-                      Change code
-                    </button>
                   </div>
                   <form onSubmit={submitBooking}>
                     <div className="form-field">
@@ -399,18 +463,42 @@ export default function Home() {
 
                     {error && <p className="form-error" role="alert">{error}</p>}
                     <button className="button button-gold submit-button" type="submit" disabled={submitting}>
-                      {submitting ? "Saving your place…" : "Confirm reservation"}
+                      {submitting ? "Saving your place…" : "Confirm & get my ticket"}
                       {!submitting && <span aria-hidden="true">↗</span>}
                     </button>
                     <p className="form-footnote">Your invitation code will be used when the reservation is confirmed.</p>
                   </form>
+                  <button className="quiet-button wizard-back" type="button" onClick={() => setStep("ticket")}>
+                    ← Back to ticket details
+                  </button>
+                </>
+              ) : step === "ticket" && ticketType ? (
+                <>
+                  <div className="form-heading">
+                    <h3>Your invitation is confirmed</h3>
+                    <p>Here’s what your code includes. Continue when you’re ready.</p>
+                  </div>
+                  <div className="ticket-facts">
+                    <div><span className="detail-label">TICKET TYPE</span><strong>{ticketType === "couple" ? "Couple" : "Single"}</strong></div>
+                    <div><span className="detail-label">ALLOCATION</span><strong>{allocationType === "vip" ? "VIP" : "Regular"}</strong></div>
+                    <div><span className="detail-label">INVITATION CODE</span><strong>{invitationCode}</strong></div>
+                    <div><span className="detail-label">ASSIGNED BY</span><strong>{invitedBy}</strong></div>
+                  </div>
+                  <p className="ticket-next-note">
+                    {ticketType === "couple" ? "You’ll add the names of both guests on the next step." : "You’ll add your name and contact details on the next step."}
+                  </p>
+                  <button className="button button-gold submit-button" type="button" onClick={() => setStep("details")}>
+                    Next <span aria-hidden="true">→</span>
+                  </button>
+                  <button className="quiet-button wizard-back" type="button" onClick={changeInvitationCode}>
+                    ← Use a different code
+                  </button>
                 </>
               ) : (
                 <>
                   <div className="form-heading">
-                    <span className="form-step">01 <i /> 02</span>
-                    <h3>Use your invitation</h3>
-                    <p>Enter your five-character code to continue.</p>
+                    <h3>Enter your invitation code</h3>
+                    <p>Your code will reveal the ticket type reserved for you.</p>
                   </div>
                   <form onSubmit={verifyInvitationCode}>
                     <div className="form-field">
@@ -433,17 +521,39 @@ export default function Home() {
                     </div>
                     {error && <p className="form-error" role="alert">{error}</p>}
                     <button className="button button-gold submit-button" type="submit" disabled={verifyingCode}>
-                      {verifyingCode ? "Checking code…" : "Continue with invitation code"}
-                      {!verifyingCode && <span aria-hidden="true">↗</span>}
+                      {verifyingCode ? "Checking code…" : "Next"}
+                      {!verifyingCode && <span aria-hidden="true">→</span>}
                     </button>
                     <p className="form-footnote">Your code determines whether your ticket is single or couple.</p>
                   </form>
                 </>
               )}
+              </div>
             </>
           )}
         </div>
       </section>
+      )}
+
+      {ticket && ticketModalOpen && (
+        <dialog
+          open
+          className="ticket-modal-backdrop"
+          aria-modal="true"
+          aria-labelledby="ticket-modal-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setTicketModalOpen(false);
+          }}
+          onCancel={() => setTicketModalOpen(false)}
+        >
+          <div className="ticket-modal">
+            <button className="ticket-modal-close" type="button" autoFocus aria-label="Close ticket" onClick={() => setTicketModalOpen(false)}>
+              ×
+            </button>
+            <TicketDetails ticket={ticket} onAnotherBooking={startAnotherBooking} />
+          </div>
+        </dialog>
+      )}
 
       <footer className="site-footer">
         <a className="brand footer-brand" href="#">

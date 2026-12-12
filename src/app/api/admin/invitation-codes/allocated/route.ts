@@ -52,9 +52,9 @@ export async function POST(request: Request) {
       const redeemedAt = typeof data.redeemedAt === "string" ? data.redeemedAt : null;
       const revokedAt = typeof data.revokedAt === "string" ? data.revokedAt : null;
       let code: string | null = null;
-      if (!redeemedAt && !revokedAt) {
+      if (!revokedAt) {
         if (typeof data.encryptedCode !== "string") {
-          throw new Error("An available invitation code cannot be recovered.");
+          throw new Error("An invitation code cannot be recovered.");
         }
         code = decryptInvitationCode(data.encryptedCode);
       }
