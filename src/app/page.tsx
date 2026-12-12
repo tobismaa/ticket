@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { FormEvent, useState } from "react";
 
 type Guest = {
@@ -182,7 +183,7 @@ export default function Home() {
     setInvitationCode("");
     setPhone("");
     setGuests([emptyGuest()]);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setError("");
   }
 
   function changeInvitationCode() {
@@ -198,15 +199,20 @@ export default function Home() {
 
   function startRegistration() {
     setStep("code");
-    requestAnimationFrame(() => {
-      document.getElementById("reserve")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
   }
 
   return (
-    <main>
-      <header className="site-header">
-        <a className="brand" href="#" aria-label="Kingdom Banquet home" onClick={() => setStep("landing")}>
+    <main className="app-shell">
+      <header className="site-header app-header">
+        <Link
+          className="brand"
+          href="/"
+          aria-label="Kingdom Banquet home"
+          onClick={(event) => {
+            event.preventDefault();
+            startAnotherBooking();
+          }}
+        >
           <span className="brand-mark">
             <Image
               src="/images/new-covenant-logo.webp"
@@ -218,29 +224,36 @@ export default function Home() {
           </span>
           <span className="brand-name">
             <strong>KINGDOM BANQUET</strong>
+            <small>NEW COVENANT CHURCH</small>
           </span>
-        </a>
-        {step === "landing" ? (
-          <nav className="header-nav" aria-label="Main navigation">
-            <a href="#experience">The evening</a>
-            <a href="#details">Event details</a>
-          </nav>
-        ) : (
-          <button className="header-link header-back" type="button" onClick={startAnotherBooking}>
-            ← Back to event
+        </Link>
+        <div className="header-event-mark">
+          <span aria-hidden="true">✦</span>
+          {step === "landing"
+            ? "DEC 26 · OKORO CENTER"
+            : step === "code"
+              ? "RESERVATION · 01 / 03"
+              : step === "ticket"
+                ? "RESERVATION · 02 / 03"
+                : "RESERVATION · 03 / 03"}
+        </div>
+        <nav className="app-header-actions" aria-label="Site navigation">
+        {step !== "landing" && (
+          <button className="header-control header-back" type="button" onClick={startAnotherBooking}>
+            <span aria-hidden="true">←</span> Event
           </button>
         )}
-        <div className="header-actions">
-          <a className="header-link" href="/host">
-            Host check-in <span aria-hidden="true">↗</span>
+          <a className="header-control" href="/host">
+            Host
           </a>
-          <a className="header-link admin-header-link" href="/admin">Admin</a>
-        </div>
+          <a className="header-control header-control-admin" href="/admin">
+            Admin <span aria-hidden="true">↗</span>
+          </a>
+        </nav>
       </header>
 
       {step === "landing" && (
-      <>
-      <section className="hero">
+      <section className="hero landing-screen screen-enter">
         <div className="hero-copy">
           <p className="eyebrow"><span /> NEW COVENANT CHURCH · OKORO CENTER</p>
           <p className="christmas-edition">
@@ -252,20 +265,12 @@ export default function Home() {
             <em>Banquet.</em>
           </h1>
           <p className="hero-description">
-            Celebrating the King with an evening of divine fellowship,
-            thanksgiving, delicious dinner, worship, and great conversations.
+            Dinner, worship &amp; thanksgiving. One special evening together.
           </p>
           <div className="hero-actions">
             <button className="button button-gold" type="button" onClick={startRegistration}>
               Next <span aria-hidden="true">→</span>
             </button>
-            <a className="text-link" href="#experience">
-              Discover the evening <span aria-hidden="true">↓</span>
-            </a>
-          </div>
-          <div className="hero-note">
-            <span className="note-icon" aria-hidden="true">✳</span>
-            <span>A night to dine, celebrate &amp; give God the glory!</span>
           </div>
         </div>
 
@@ -279,92 +284,23 @@ export default function Home() {
             priority
           />
           <div className="hero-photo-shade" aria-hidden="true" />
-          <div className="art-caption art-caption-top">CELEBRATING THE KING</div>
-          <div className="art-rule" />
-          <div className="art-caption art-caption-bottom">
-            <span>DINNER</span><span className="caption-dot">✳</span><span>WORSHIP</span>
-          </div>
-          <div className="art-edition">DEC 26, 2026&nbsp; / &nbsp;OKORO CENTER</div>
+          <div className="art-caption art-caption-top">CHRISTMAS DINNER</div>
+          <div className="art-edition">DECEMBER 26, 2026</div>
         </div>
       </section>
-
-      <section className="event-strip" id="details" aria-label="Event information">
-        <div className="event-detail">
-          <span className="detail-icon" aria-hidden="true">✳</span>
-          <div><span className="detail-label">WHEN</span><strong>Saturday, December 26, 2026</strong></div>
-        </div>
-        <div className="event-divider" />
-        <div className="event-detail">
-          <span className="detail-icon detail-pin" aria-hidden="true">⌖</span>
-          <div><span className="detail-label">WHERE</span><strong>Okoro Center</strong></div>
-        </div>
-        <div className="event-divider" />
-        <div className="event-detail">
-          <span className="detail-icon" aria-hidden="true">♧</span>
-          <div><span className="detail-label">THE OCCASION</span><strong>Thanksgiving &amp; celebration</strong></div>
-        </div>
-      </section>
-
-      <section className="experience-section" id="experience">
-        <div className="section-heading">
-          <p className="eyebrow"><span /> CELEBRATING THE KING</p>
-          <h2>Gather to <em>give thanks.</em></h2>
-          <p>
-            An evening of divine fellowship, good food, worship, and celebration
-            of God’s goodness.
-          </p>
-        </div>
-        <div className="experience-grid">
-          <article className="experience-card">
-            <span className="card-number">01</span>
-            <span className="experience-icon" aria-hidden="true">✳</span>
-            <h3>Divine fellowship</h3>
-            <p>Come together in thanksgiving, fellowship, and celebration.</p>
-          </article>
-          <article className="experience-card">
-            <span className="card-number">02</span>
-            <span className="experience-icon" aria-hidden="true">◌</span>
-            <h3>Dinner &amp; conversation</h3>
-            <p>Enjoy a delicious dinner and great conversations with family and friends.</p>
-          </article>
-          <article className="experience-card">
-            <span className="card-number">03</span>
-            <span className="experience-icon" aria-hidden="true">⌁</span>
-            <h3>Worship &amp; celebration</h3>
-            <p>Celebrate the King and give God the glory in an evening of worship.</p>
-          </article>
-        </div>
-      </section>
-      </>
       )}
 
       {step !== "landing" && (
-      <section className="booking-section registration-section" id="reserve">
-        <div className="booking-intro">
-          <p className="eyebrow"><span /> YOUR PLACE IS WAITING</p>
-          <h2>{step === "code" ? <>Your invitation<br />to <em>the evening.</em></> : step === "ticket" ? <>Your ticket,<br /><em>your table.</em></> : <>A place at<br /><em>the table.</em></>}</h2>
-          <p>
-            Join us on December 26 for an evening of fellowship, dinner, worship,
-            and celebration. Your invitation will guide your reservation.
-          </p>
-          <ol className="journey-steps" aria-label="Reservation progress">
-            <li className={step === "code" ? "active" : ["ticket", "details"].includes(step) ? "complete" : ""}>
-              <span>01</span><strong>Invitation</strong>
-            </li>
-            <li className={step === "ticket" ? "active" : step === "details" ? "complete" : ""}>
-              <span>02</span><strong>Ticket</strong>
-            </li>
-            <li className={step === "details" ? "active" : ""}>
-              <span>03</span><strong>Your details</strong>
-            </li>
-          </ol>
-          <div className="booking-assurance">
-            <span aria-hidden="true">◈</span>
-            Your details are only used to manage this reservation.
-          </div>
-        </div>
-
-        <div className="booking-card">
+      <section className="registration-screen" key={step}>
+        <div className="booking-card wizard-card">
+          {!ticket && (
+            <div className="wizard-progress" aria-label={`Step ${step === "code" ? 1 : step === "ticket" ? 2 : 3} of 3`}>
+              <span className={step === "code" ? "current" : "complete"} />
+              <span className={step === "ticket" ? "current" : step === "details" ? "complete" : ""} />
+              <span className={step === "details" ? "current" : ""} />
+              <small>STEP {step === "code" ? "01" : step === "ticket" ? "02" : "03"} OF 03</small>
+            </div>
+          )}
           {ticket ? (
             ticketModalOpen ? (
               <div className="ticket-ready" aria-live="polite">
@@ -384,18 +320,11 @@ export default function Home() {
             )
           ) : (
             <>
-              <div key={step} className="wizard-stage">
-              <div className="wizard-progress" aria-label={`Step ${step === "code" ? 1 : step === "ticket" ? 2 : 3} of 3`}>
-                <span className={step === "code" ? "current" : "complete"} />
-                <span className={step === "ticket" ? "current" : step === "details" ? "complete" : ""} />
-                <span className={step === "details" ? "current" : ""} />
-                <small>STEP {step === "code" ? "01" : step === "ticket" ? "02" : "03"} OF 03</small>
-              </div>
               {step === "details" && ticketType ? (
                 <>
                   <div className="form-heading">
-                    <h3>Tell us who’s coming</h3>
-                    <p>Add the guest details for your invitation.</p>
+                    <h3>Guest details</h3>
+                    <p>Enter the names for your ticket.</p>
                   </div>
                   <div className="invitation-summary">
                     <div>
@@ -463,20 +392,19 @@ export default function Home() {
 
                     {error && <p className="form-error" role="alert">{error}</p>}
                     <button className="button button-gold submit-button" type="submit" disabled={submitting}>
-                      {submitting ? "Saving your place…" : "Confirm & get my ticket"}
+                      {submitting ? "Saving…" : "Confirm"}
                       {!submitting && <span aria-hidden="true">↗</span>}
                     </button>
-                    <p className="form-footnote">Your invitation code will be used when the reservation is confirmed.</p>
                   </form>
                   <button className="quiet-button wizard-back" type="button" onClick={() => setStep("ticket")}>
-                    ← Back to ticket details
+                    ← Back
                   </button>
                 </>
               ) : step === "ticket" && ticketType ? (
                 <>
                   <div className="form-heading">
-                    <h3>Your invitation is confirmed</h3>
-                    <p>Here’s what your code includes. Continue when you’re ready.</p>
+                    <h3>Your ticket</h3>
+                    <p>Your invitation is confirmed.</p>
                   </div>
                   <div className="ticket-facts">
                     <div><span className="detail-label">TICKET TYPE</span><strong>{ticketType === "couple" ? "Couple" : "Single"}</strong></div>
@@ -484,21 +412,18 @@ export default function Home() {
                     <div><span className="detail-label">INVITATION CODE</span><strong>{invitationCode}</strong></div>
                     <div><span className="detail-label">ASSIGNED BY</span><strong>{invitedBy}</strong></div>
                   </div>
-                  <p className="ticket-next-note">
-                    {ticketType === "couple" ? "You’ll add the names of both guests on the next step." : "You’ll add your name and contact details on the next step."}
-                  </p>
                   <button className="button button-gold submit-button" type="button" onClick={() => setStep("details")}>
                     Next <span aria-hidden="true">→</span>
                   </button>
                   <button className="quiet-button wizard-back" type="button" onClick={changeInvitationCode}>
-                    ← Use a different code
+                    ← Change code
                   </button>
                 </>
               ) : (
                 <>
                   <div className="form-heading">
-                    <h3>Enter your invitation code</h3>
-                    <p>Your code will reveal the ticket type reserved for you.</p>
+                    <h3>Invitation code</h3>
+                    <p>Enter your 5-character code.</p>
                   </div>
                   <form onSubmit={verifyInvitationCode}>
                     <div className="form-field">
@@ -524,11 +449,9 @@ export default function Home() {
                       {verifyingCode ? "Checking code…" : "Next"}
                       {!verifyingCode && <span aria-hidden="true">→</span>}
                     </button>
-                    <p className="form-footnote">Your code determines whether your ticket is single or couple.</p>
                   </form>
                 </>
               )}
-              </div>
             </>
           )}
         </div>
@@ -555,22 +478,6 @@ export default function Home() {
         </dialog>
       )}
 
-      <footer className="site-footer">
-        <a className="brand footer-brand" href="#">
-          <span className="brand-mark">
-            <Image
-              src="/images/new-covenant-logo.webp"
-              alt=""
-              width={160}
-              height={178}
-            />
-          </span>
-          <span className="brand-name"><strong>KINGDOM BANQUET</strong></span>
-        </a>
-        <span className="footer-note">A night to dine, celebrate &amp; give God the glory.</span>
-        <a className="footer-host" href="/host">Host check-in <span aria-hidden="true">↗</span></a>
-        <a className="footer-host" href="/admin">Admin area <span aria-hidden="true">↗</span></a>
-      </footer>
     </main>
   );
 }
