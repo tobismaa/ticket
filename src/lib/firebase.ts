@@ -12,29 +12,45 @@ export class FirebaseConfigurationError extends Error {
 
 export function describeFirebaseAccessError(error: unknown): string | null {
   if (!(error instanceof Error)) return null;
-  const message = error.message;
 
-  let suffix = "";
-  if (message) suffix = ' (Firebase error: ' + message + ')';
+  const message = error.message ?? "";
+  const maybeCode = (error as { code?: unknown }).code;
+  const code = typeof maybeCode === "number" || typeof maybeCode === "string" ? String(maybeCode) : "";
 
-  if (message.includes('UNAUTHENTICATED')) {
+  const suffix = message ? ` (Firebase error: ${message})` : "";
+
+  const isUnauthenticated =
+    message.includes("UNAUTHENTICATED") ||
+    message.toLowerCase().includes("unauthenticated") ||
+    code === "16" ||
+    code.includes("UNAUTHENTICATED");
+
+  if (isUnauthenticated) {
     return (
-      'Firebase rejected the configured service account credentials.\n' +
-      'Verify FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY in .env.local, ' +
-      'ensure the service account key is active, and confirm the server time is correct.' +
+      "Firebase rejected the configured service account credentials. " +
+      "Verify FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY in .env.local, " +
+      "ensure the service account key is active, and confirm the server time is correct." +
       suffix
     );
   }
 
-  if (message.includes('PERMISSION_DENIED')) {
+  const isPermissionDenied =
+    message.includes("PERMISSION_DENIED") ||
+    message.toLowerCase().includes("permission_denied") ||
+    code === "7" ||
+    code.includes("PERMISSION_DENIED");
+
+  if (isPermissionDenied) {
     return (
-      'Firebase credentials are valid, but Firestore access was denied.\n' +
-      'Confirm the service account has permission to read/write the required collections.' +
+      "Firebase credentials are valid, but Firestore access was denied. " +
+      "Confirm the service account has permission to read/write the required collections." +
       suffix
     );
   }
+
   return null;
 }
+
 
 export function getFirebaseDatabase(): Firestore {
   const projectId = process.env.FIREBASE_PROJECT_ID;

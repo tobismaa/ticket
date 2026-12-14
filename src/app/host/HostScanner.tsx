@@ -509,7 +509,7 @@ export default function HostScanner() {
                 autoComplete="off"
               />
               <button className="button button-outline" type="submit" disabled={busy}>
-                {busy ? "Searching…" : "Search"}
+                {busy ? "Searching..." : "Search"}
               </button>
             </div>
             {lookupSuggestions.length > 0 && (
@@ -526,7 +526,7 @@ export default function HostScanner() {
                     <strong>{suggestion.attendees.map((guest) => guest.name).join(" & ") || "Guest"}</strong>
                     <span>
                       {suggestion.phone || "No phone"}
-                      {suggestion.checkedInAt ? " · Checked in" : ""}
+                      {suggestion.checkedInAt ? " - Checked in" : ""}
                     </span>
                   </button>
                 ))}

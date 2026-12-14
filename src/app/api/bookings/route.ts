@@ -107,11 +107,12 @@ export async function POST(request: Request) {
 
   const invitationCode = normalizeInvitationCode(payload.invitationCode);
   const phone = typeof payload.phone === "string" ? payload.phone.trim() : "";
+  const phoneDigits = phone.replace(/\D/g, "");
   const guests = validateGuests(payload.attendees);
 
   if (
     !invitationCode ||
-    phone.length < 7 ||
+    phoneDigits.length < 7 ||
     phone.length > 24 ||
     !/^[+()\d\s.-]+$/.test(phone) ||
     !guests
@@ -172,6 +173,22 @@ export async function POST(request: Request) {
         );
       }
 
+      const [existingPhoneDigits, existingLegacyPhone] = await Promise.all([
+        transaction.get(
+          firestore.collection("bookings").where("phoneDigits", "==", phoneDigits).limit(1),
+        ),
+        transaction.get(
+          firestore.collection("bookings").where("phone", "==", phone).limit(1),
+        ),
+      ]);
+
+      if (!existingPhoneDigits.empty || !existingLegacyPhone.empty) {
+        throw new InvitationRedemptionError(
+          "That phone number has already been used for a reservation.",
+          409,
+        );
+      }
+
       const allocator = allocatorSnapshot.data();
       const seatCounts = allocatorSnapshot.exists && allocator?.version === 2
         ? readSeatCounts(allocator.seatCounts)
@@ -198,6 +215,7 @@ export async function POST(request: Request) {
         ticketType,
         allocationType,
         phone,
+        phoneDigits,
         invitationCodeId: invitationReference.id,
         invitationHolder: assignedTo,
         tableNumber,
@@ -230,7 +248,7 @@ export async function POST(request: Request) {
     }
     console.error("Could not save the reservation.", error);
     return NextResponse.json(
-      { error: "We couldn’t save your reservation. Please try again." },
+      { error: "We couldn't save your reservation. Please try again." },
       { status: 500 },
     );
   }
