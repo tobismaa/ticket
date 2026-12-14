@@ -30,6 +30,38 @@ function TicketDetails({
   ticket: Ticket;
   onAnotherBooking: () => void;
 }) {
+  function downloadQrTicket() {
+    try {
+      const link = document.createElement("a");
+      link.download = "kingdom-banquet-ticket.png";
+
+      if (ticket.qrCode.startsWith("data:")) {
+        const [header, data] = ticket.qrCode.split(",");
+        const mime = header.match(/data:(.*);base64/)?.[1] ?? "image/png";
+        const binary = atob(data ?? "");
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) {
+          bytes[index] = binary.charCodeAt(index);
+        }
+
+        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+        link.href = blobUrl;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(blobUrl);
+        return;
+      }
+
+      link.href = ticket.qrCode;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch {
+      window.open(ticket.qrCode, "_blank");
+    }
+  }
+
   return (
     <div className="ticket-confirmation" aria-live="polite">
       <div className="confirmation-icon" aria-hidden="true">✓</div>
@@ -62,9 +94,9 @@ function TicketDetails({
           </span>
         </div>
       </div>
-      <a className="button button-gold confirmation-download" href={ticket.qrCode} download="kingdom-banquet-ticket.png">
+      <button className="button button-gold confirmation-download" type="button" onClick={downloadQrTicket}>
         Download QR ticket <span aria-hidden="true">↓</span>
-      </a>
+      </button>
       <button className="quiet-button" type="button" onClick={onAnotherBooking}>
         Make another reservation
       </button>
@@ -269,7 +301,7 @@ export default function Home() {
           </p>
           <div className="hero-actions">
             <button className="button button-gold" type="button" onClick={startRegistration}>
-              Next <span aria-hidden="true">→</span>
+              Register now <span aria-hidden="true">→</span>
             </button>
           </div>
         </div>

@@ -6,7 +6,7 @@ import {
   hasAdminSession,
   hashHostAccessCode,
 } from "@/lib/access-control";
-import { FirebaseConfigurationError, getFirebaseDatabase } from "@/lib/firebase";
+import { FirebaseConfigurationError, getFirebaseDatabase, describeFirebaseAccessError } from "@/lib/firebase";
 
 export async function GET(request: Request) {
   await connection();
@@ -29,6 +29,10 @@ export async function GET(request: Request) {
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
     return NextResponse.json({ codes });
   } catch (error) {
+    const firebaseAccessError = describeFirebaseAccessError(error);
+    if (firebaseAccessError) {
+      return NextResponse.json({ error: firebaseAccessError }, { status: 503 });
+    }
     if (error instanceof FirebaseConfigurationError || error instanceof AccessConfigurationError) {
       return NextResponse.json({ error: error.message }, { status: 503 });
     }
@@ -72,6 +76,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ accessCode, label, createdAt }, { status: 201 });
   } catch (error) {
+    const firebaseAccessError = describeFirebaseAccessError(error);
+    if (firebaseAccessError) {
+      return NextResponse.json({ error: firebaseAccessError }, { status: 503 });
+    }
     if (error instanceof FirebaseConfigurationError || error instanceof AccessConfigurationError) {
       return NextResponse.json({ error: error.message }, { status: 503 });
     }

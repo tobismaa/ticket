@@ -10,6 +10,32 @@ export class FirebaseConfigurationError extends Error {
   }
 }
 
+export function describeFirebaseAccessError(error: unknown): string | null {
+  if (!(error instanceof Error)) return null;
+  const message = error.message;
+
+  let suffix = "";
+  if (message) suffix = ' (Firebase error: ' + message + ')';
+
+  if (message.includes('UNAUTHENTICATED')) {
+    return (
+      'Firebase rejected the configured service account credentials.\n' +
+      'Verify FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY in .env.local, ' +
+      'ensure the service account key is active, and confirm the server time is correct.' +
+      suffix
+    );
+  }
+
+  if (message.includes('PERMISSION_DENIED')) {
+    return (
+      'Firebase credentials are valid, but Firestore access was denied.\n' +
+      'Confirm the service account has permission to read/write the required collections.' +
+      suffix
+    );
+  }
+  return null;
+}
+
 export function getFirebaseDatabase(): Firestore {
   const projectId = process.env.FIREBASE_PROJECT_ID;
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;

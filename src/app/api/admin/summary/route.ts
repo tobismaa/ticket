@@ -1,6 +1,6 @@
 import { connection, NextResponse } from "next/server";
 import { AccessConfigurationError, hasAdminSession } from "@/lib/access-control";
-import { FirebaseConfigurationError, getFirebaseDatabase } from "@/lib/firebase";
+import { FirebaseConfigurationError, getFirebaseDatabase, describeFirebaseAccessError } from "@/lib/firebase";
 
 type BookingAttendee = { name: string };
 
@@ -58,6 +58,10 @@ export async function GET(request: Request) {
       bookings,
     });
   } catch (error) {
+    const firebaseAccessError = describeFirebaseAccessError(error);
+    if (firebaseAccessError) {
+      return NextResponse.json({ error: firebaseAccessError }, { status: 503 });
+    }
     if (error instanceof FirebaseConfigurationError || error instanceof AccessConfigurationError) {
       return NextResponse.json({ error: error.message }, { status: 503 });
     }

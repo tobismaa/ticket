@@ -24,6 +24,13 @@ type CheckedInBooking = {
   checkedInAt: string | null;
 };
 
+type BookingSuggestion = {
+  ticketCode: string;
+  phone: string;
+  checkedInAt: string | null;
+  attendees: Array<{ name: string }>;
+};
+
 export default function HostScanner() {
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const scanHandledRef = useRef(false);
@@ -36,6 +43,7 @@ export default function HostScanner() {
   const [cameraActive, setCameraActive] = useState(false);
   const [scannerPaused, setScannerPaused] = useState(false);
   const [manualCode, setManualCode] = useState("");
+  const [lookupSuggestions, setLookupSuggestions] = useState<BookingSuggestion[]>([]);
   const [booking, setBooking] = useState<ScannedBooking | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -131,9 +139,11 @@ export default function HostScanner() {
   async function lookUpTicket(code: string) {
     const cleanCode = code.trim();
     if (!cleanCode) {
-      setMessage("Enter a ticket code or scan the QR code.");
+      setMessage("Scan the QR code or search by phone/name.");
       return;
     }
+
+    setLookupSuggestions([]);
 
     setBusy(true);
     setMessage("");
@@ -154,6 +164,34 @@ export default function HostScanner() {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (authorized !== true) return;
+
+    const query = manualCode.trim();
+    if (query.length < 2) {
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      void fetch(`/api/host/search?q=${encodeURIComponent(query)}`)
+        .then(async (response) => {
+          const result = (await response.json()) as { matches?: BookingSuggestion[] };
+          if (!response.ok) {
+            setLookupSuggestions([]);
+            return;
+          }
+          setLookupSuggestions(Array.isArray(result.matches) ? result.matches : []);
+        })
+        .catch(() => {
+          setLookupSuggestions([]);
+        });
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [authorized, manualCode]);
 
   async function startCamera() {
     setMessage("");
@@ -187,7 +225,7 @@ export default function HostScanner() {
       setCameraActive(true);
     } catch (cameraError) {
       console.error("Could not start the QR scanner.", cameraError);
-      setMessage("Camera access is unavailable. Use the ticket code field instead.");
+      setMessage("Camera access is unavailable. Use the search field instead.");
     }
   }
 
@@ -228,6 +266,7 @@ export default function HostScanner() {
   function resetResult() {
     setBooking(null);
     setManualCode("");
+    setLookupSuggestions([]);
     if (scannerRef.current && scannerPaused) {
       try {
         scannerRef.current.resume();
@@ -409,22 +448,90 @@ export default function HostScanner() {
             className="manual-code-form"
             onSubmit={(event) => {
               event.preventDefault();
-              void stopCamera().then(() => lookUpTicket(manualCode));
+              const query = manualCode.trim();
+              if (!query) {
+                setMessage("Enter a phone number or guest name.");
+                return;
+              }
+
+              let handedOff = false;
+
+              setBusy(true);
+              setMessage("");
+              void fetch(`/api/host/search?q=${encodeURIComponent(query)}`)
+                .then(async (response) => {
+                  const result = (await response.json()) as {
+                    matches?: BookingSuggestion[];
+                    error?: string;
+                  };
+                  if (!response.ok) {
+                    throw new Error(result.error ?? "Reservation search failed.");
+                  }
+                  const matches = Array.isArray(result.matches) ? result.matches : [];
+
+                  if (matches.length === 1) {
+                    handedOff = true;
+                    void stopCamera().then(() => lookUpTicket(matches[0].ticketCode));
+                    return;
+                  }
+
+                  setLookupSuggestions(matches);
+                  setMessage(
+                    matches.length === 0
+                      ? "No reservations match that search."
+                      : "Select a guest from the suggestions."
+                  );
+                })
+                .catch((error: unknown) => {
+                  setLookupSuggestions([]);
+                  setMessage(
+                    error instanceof Error ? error.message : "Reservation search failed."
+                  );
+                })
+                .finally(() => {
+                  if (!handedOff) {
+                    setBusy(false);
+                  }
+                });
             }}
           >
-            <label htmlFor="ticket-code">Or enter ticket code</label>
+            <label htmlFor="ticket-code">Search by phone or name</label>
             <div className="manual-code-row">
               <input
                 id="ticket-code"
                 value={manualCode}
-                onChange={(event) => setManualCode(event.target.value)}
-                placeholder="Paste the code from the QR ticket"
+                onChange={(event) => {
+                  const nextValue = event.target.value;
+                  setManualCode(nextValue);
+                  if (nextValue.trim().length < 2) setLookupSuggestions([]);
+                }}
+                placeholder="Type a phone number or guest name"
                 autoComplete="off"
               />
               <button className="button button-outline" type="submit" disabled={busy}>
-                {busy ? "Looking…" : "Look up"}
+                {busy ? "Searching…" : "Search"}
               </button>
             </div>
+            {lookupSuggestions.length > 0 && (
+              <div className="manual-suggestions" role="listbox" aria-label="Matching reservations">
+                {lookupSuggestions.map((suggestion) => (
+                  <button
+                    key={suggestion.ticketCode}
+                    className="manual-suggestion"
+                    type="button"
+                    onClick={() => {
+                      void stopCamera().then(() => lookUpTicket(suggestion.ticketCode));
+                    }}
+                  >
+                    <strong>{suggestion.attendees.map((guest) => guest.name).join(" & ") || "Guest"}</strong>
+                    <span>
+                      {suggestion.phone || "No phone"}
+                      {suggestion.checkedInAt ? " · Checked in" : ""}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </form>
         )}
         {message && <p className="scanner-message" role="alert">{message}</p>}
