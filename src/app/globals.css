@@ -704,7 +704,15 @@ input::placeholder { color: #716e64; opacity: 1; }
 .invitation-modal-actions { margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px; }
 .invitation-modal-form { display: grid; gap: 14px; align-items: stretch; margin: 0; }
 .invitation-modal-form .invitation-counts { width: 100%; }
+.invitation-modal-form input[type="checkbox"] { width: 13px; height: 13px; }
 .invitation-modal-actions .button { justify-content: center; }
+.admin-label { margin: 0 0 8px; color: #a39d90; font-size: 10px; letter-spacing: .08em; }
+.invitation-table-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.invitation-table-option { min-height: 30px; display: flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--line); background: rgba(255,255,255,.02); color: #e0dbd0; font-size: 9px; }
+.invitation-table-option input { margin: 0; }
+.invitation-confirm-modal { width: min(100%, 560px); }
+.invitation-confirm-details { padding: 10px 0 4px; display: grid; gap: 6px; color: #e0dbd0; font-size: 11px; }
+.invitation-confirm-details p { margin: 0; }
 .admin-search { max-width: 250px; min-height: 39px; font-size: 10px; }
 .admin-empty { padding: 18px 0 4px; color: var(--muted); font-size: 11px; }
 .host-toolbar { display: flex; justify-content: space-between; align-items: center; margin: -5px 0 13px; padding: 10px 13px; border: 1px solid var(--line); color: var(--muted); font-size: 10px; }

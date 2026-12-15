@@ -97,6 +97,7 @@ export default function AdminDashboard() {
   const [invitationCodes, setInvitationCodes] = useState<InvitationCode[]>([]);
   const [revealedCodes, setRevealedCodes] = useState<Record<string, string>>({});
   const [selectedInvitationHolder, setSelectedInvitationHolder] = useState<string | null>(null);
+  const [showRevokedTickets, setShowRevokedTickets] = useState(false);
   const [showInvitationModal, setShowInvitationModal] = useState(false);
   const [allocatedInvitationCodes, setAllocatedInvitationCodes] = useState<AllocatedInvitationCode[]>([]);
   const [loadingAllocatedCodes, setLoadingAllocatedCodes] = useState(false);
@@ -108,7 +109,9 @@ export default function AdminDashboard() {
   const [invitationHolder, setInvitationHolder] = useState("");
   const [singleCount, setSingleCount] = useState("0");
   const [coupleCount, setCoupleCount] = useState("0");
-  const [allocationSelection, setAllocationSelection] = useState("regular:auto");
+  const [allocationTypeSelection, setAllocationTypeSelection] = useState<"vip" | "regular">("regular");
+  const [useAutomaticTableAssignment, setUseAutomaticTableAssignment] = useState(true);
+  const [selectedTableNumbers, setSelectedTableNumbers] = useState<number[]>([]);
   const [tableStatus, setTableStatus] = useState<TableStatus[]>([]);
   const [generatedInvitationCodes, setGeneratedInvitationCodes] = useState<GeneratedInvitationCode[]>([]);
   const [search, setSearch] = useState("");
@@ -116,6 +119,7 @@ export default function AdminDashboard() {
   const [activeSection, setActiveSection] = useState<"overview" | "reservations" | "check-ins" | "host-access" | "invitations" | "tables">("overview");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [invitationCodeToRevoke, setInvitationCodeToRevoke] = useState<AllocatedInvitationCode | null>(null);
 
   async function loadDashboard() {
     const [summaryResponse, codesResponse, invitationCodesResponse, tablesResponse] = await Promise.all([
@@ -221,25 +225,11 @@ export default function AdminDashboard() {
     }).sort((left, right) => right.latestCreatedAt.localeCompare(left.latestCreatedAt));
   }, [invitationCodes]);
 
-  const allocationOptions = useMemo(() => {
-    const sortedTables = [...tableStatus].sort((left, right) => left.tableNumber - right.tableNumber);
-    const options = [
-      { value: "regular:auto", label: "Regular - Auto (first available)", disabled: false },
-      { value: "vip:auto", label: "VIP - Auto (first available)", disabled: false },
-    ];
-
-    for (const table of sortedTables) {
-      const allocationLabel = table.allocationType === "vip" ? "VIP" : "Regular";
-      const tableLabel = `Table ${String(table.tableNumber).padStart(2, "0")}`;
-      options.push({
-        value: `${table.allocationType}:${table.tableNumber}`,
-        label: `${allocationLabel} - ${tableLabel} - ${table.left} left`,
-        disabled: table.left <= 0,
-      });
-    }
-
-    return options;
-  }, [tableStatus]);
+  const allocationTableOptions = useMemo(() => {
+    return [...tableStatus]
+      .filter((table) => table.allocationType === allocationTypeSelection)
+      .sort((left, right) => left.tableNumber - right.tableNumber);
+  }, [tableStatus, allocationTypeSelection]);
 
 
   const visibleCheckIns = useMemo(() => {
@@ -261,6 +251,21 @@ export default function AdminDashboard() {
       )
       .sort((left, right) => (right.checkedInAt ?? "").localeCompare(left.checkedInAt ?? ""));
   }, [dashboard, checkInSearch]);
+
+  const visibleAllocatedInvitationCodes = useMemo(
+    () => allocatedInvitationCodes.filter((invitation) => !invitation.revokedAt),
+    [allocatedInvitationCodes],
+  );
+
+  const revokedAllocatedInvitationCount = useMemo(
+    () => allocatedInvitationCodes.filter((invitation) => Boolean(invitation.revokedAt)).length,
+    [allocatedInvitationCodes],
+  );
+
+  const revokedAllocatedInvitationCodes = useMemo(
+    () => allocatedInvitationCodes.filter((invitation) => Boolean(invitation.revokedAt)),
+    [allocatedInvitationCodes],
+  );
 
   async function openAdmin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -412,14 +417,20 @@ export default function AdminDashboard() {
 
   async function generateInvitationCodes(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const invitationAllocationType = allocationTypeSelection;
+    const invitationTableNumbers = useAutomaticTableAssignment
+      ? []
+      : selectedTableNumbers;
+
+    if (!useAutomaticTableAssignment && invitationTableNumbers.length === 0) {
+      setMessage("Choose at least one table, or switch to auto assignment.");
+      return;
+    }
+
     setBusy(true);
     setMessage("");
     setGeneratedInvitationCodes([]);
     try {
-      const [selectedAllocationType, selectedTableValue] = allocationSelection.split(":");
-      const invitationAllocationType = selectedAllocationType === "vip" ? "vip" : "regular";
-      const invitationTableNumber = selectedTableValue === "auto" ? null : Number(selectedTableValue);
-
       const response = await fetch("/api/admin/invitation-codes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -428,7 +439,7 @@ export default function AdminDashboard() {
           singleCount: Number(singleCount),
           coupleCount: Number(coupleCount),
           allocationType: invitationAllocationType,
-          tableNumber: invitationTableNumber,
+          tableNumbers: invitationTableNumbers,
         }),
       });
       const result = await responseError<{ codes: GeneratedInvitationCode[] }>(
@@ -439,7 +450,9 @@ export default function AdminDashboard() {
       setShowInvitationModal(false);
       setSingleCount("0");
       setCoupleCount("0");
-      setAllocationSelection("regular:auto");
+      setAllocationTypeSelection("regular");
+      setUseAutomaticTableAssignment(true);
+      setSelectedTableNumbers([]);
       
       await loadDashboard();
     } catch (error) {
@@ -477,6 +490,7 @@ export default function AdminDashboard() {
 
   async function viewAllocatedTickets(assignedTo: string) {
     setSelectedInvitationHolder(assignedTo);
+    setShowRevokedTickets(false);
     setAllocatedInvitationCodes([]);
     setAllocatedCodesError("");
     setLoadingAllocatedCodes(true);
@@ -493,12 +507,13 @@ export default function AdminDashboard() {
 
   function closeAllocatedTickets() {
     setSelectedInvitationHolder(null);
+    setShowRevokedTickets(false);
     setAllocatedInvitationCodes([]);
     setAllocatedCodesError("");
   }
 
   async function copyAllocatedTickets() {
-    const availableCodes = allocatedInvitationCodes.filter(
+    const availableCodes = visibleAllocatedInvitationCodes.filter(
       (invitation) => invitation.code && !invitation.revokedAt && !invitation.redeemedAt,
     );
     if (availableCodes.length === 0) {
@@ -529,10 +544,18 @@ export default function AdminDashboard() {
         method: "PATCH",
       });
       await responseError(response, "Invitation code could not be revoked.");
+      const revokedAt = new Date().toISOString();
       setAllocatedInvitationCodes((current) =>
         current.map((invitation) =>
           invitation.id === id
-            ? { ...invitation, code: null, revokedAt: new Date().toISOString() }
+            ? { ...invitation, code: null, revokedAt }
+            : invitation,
+        ),
+      );
+      setInvitationCodes((current) =>
+        current.map((invitation) =>
+          invitation.id === id
+            ? { ...invitation, revokedAt }
             : invitation,
         ),
       );
@@ -551,6 +574,20 @@ export default function AdminDashboard() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function toggleSelectedTableNumber(tableNumber: number) {
+    setSelectedTableNumbers((current) =>
+      current.includes(tableNumber)
+        ? current.filter((value) => value !== tableNumber)
+        : [...current, tableNumber],
+    );
+  }
+
+  async function confirmRevokeInvitationCode() {
+    if (!invitationCodeToRevoke) return;
+    await revokeInvitationCode(invitationCodeToRevoke.id);
+    setInvitationCodeToRevoke(null);
   }
 
   async function closeAdmin() {
@@ -1120,16 +1157,65 @@ export default function AdminDashboard() {
                 <label htmlFor="allocation-type">Guest allocation</label>
                 <select
                   id="allocation-type"
-                  value={allocationSelection}
-                  onChange={(event) => setAllocationSelection(event.target.value)}
+                  value={allocationTypeSelection}
+                  onChange={(event) => {
+                    const nextType = event.target.value === "vip" ? "vip" : "regular";
+                    setAllocationTypeSelection(nextType);
+                    setSelectedTableNumbers([]);
+                  }}
                 >
-                  {allocationOptions.map((option) => (
-                    <option key={option.value} value={option.value} disabled={option.disabled}>
-                      {option.label}
-                    </option>
-                  ))}
+                  <option value="regular">Regular</option>
+                  <option value="vip">VIP</option>
                 </select>
-                <small>Pick an exact table here, or choose auto for first available.</small>
+              </div>
+              <div>
+                <label htmlFor="table-auto-assignment">
+                  <input
+                    id="table-auto-assignment"
+                    type="checkbox"
+                    checked={useAutomaticTableAssignment}
+                    onChange={(event) => setUseAutomaticTableAssignment(event.target.checked)}
+                  />
+                  Automatic table assignment
+                </label>
+                <small>
+                  Keep this checked to let the system assign tables automatically.
+                </small>
+              </div>
+              <div>
+                <p className="admin-label">Pick one or more tables</p>
+                <div className="invitation-table-grid">
+                  {allocationTableOptions.map((table) => {
+                    const checked = selectedTableNumbers.includes(table.tableNumber);
+                    return (
+                      <label key={table.tableNumber} className="invitation-table-option">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={useAutomaticTableAssignment || table.left <= 0}
+                          onChange={() => toggleSelectedTableNumber(table.tableNumber)}
+                        />
+                        <span>
+                          {`Table ${String(table.tableNumber).padStart(2, "0")} - ${table.left} left`}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <small>
+                  Selected tables: {selectedTableNumbers.length > 0
+                    ? selectedTableNumbers
+                      .slice()
+                      .sort((left, right) => left - right)
+                      .map((tableNumber) => String(tableNumber).padStart(2, "0"))
+                      .join(", ")
+                    : "none"}
+                </small>
+              </div>
+              <div>
+                <small>
+                  If multiple tables are selected, generated codes are distributed across them.
+                </small>
               </div>
               <div className="invitation-modal-actions">
                 <button
@@ -1160,7 +1246,7 @@ export default function AdminDashboard() {
               <div>
                 <p className="eyebrow"><span /> ALLOCATED TICKETS</p>
                 <h2 id="allocated-tickets-title">Tickets for {selectedInvitationHolder}</h2>
-                <p>Redeemed codes remain visible; only available codes can be copied or revoked.</p>
+                <p>Revoked codes are removed from this table and counted below.</p>
               </div>
               <button
                 className="invitation-modal-close"
@@ -1174,12 +1260,12 @@ export default function AdminDashboard() {
 
             {loadingAllocatedCodes ? (
               <p className="admin-empty">Loading allocated tickets...</p>
-            ) : allocatedInvitationCodes.length > 0 ? (
+            ) : !showRevokedTickets && visibleAllocatedInvitationCodes.length > 0 ? (
               <div className="admin-table-wrap invitation-modal-table">
                 <table className="admin-table">
                   <thead><tr><th>CODE</th><th>TICKET TYPE</th><th>ALLOCATION</th><th>TABLE</th><th>STATUS</th><th /></tr></thead>
                   <tbody>
-                    {allocatedInvitationCodes.map((invitation) => (
+                    {visibleAllocatedInvitationCodes.map((invitation) => (
                       <tr key={invitation.id}>
                         <td><code>{invitation.code ?? "-"}</code></td>
                         <td>{invitation.ticketType === "couple" ? "Couple" : "Single"}</td>
@@ -1199,7 +1285,7 @@ export default function AdminDashboard() {
                             <button
                               className="table-action"
                               type="button"
-                              onClick={() => void revokeInvitationCode(invitation.id)}
+                              onClick={() => setInvitationCodeToRevoke(invitation)}
                               disabled={busy}
                             >
                               Revoke
@@ -1211,8 +1297,37 @@ export default function AdminDashboard() {
                   </tbody>
                 </table>
               </div>
-            ) : (
+            ) : !showRevokedTickets ? (
               <p className="admin-empty">No tickets were found for this code holder.</p>
+            ) : revokedAllocatedInvitationCodes.length === 0 ? (
+              <p className="admin-empty">No revoked tickets were found for this code holder.</p>
+            ) : null}
+
+            {!showRevokedTickets && revokedAllocatedInvitationCount > 0 && (
+              <p className="admin-empty">{revokedAllocatedInvitationCount} revoked code(s) moved to history.</p>
+            )}
+
+            {showRevokedTickets && revokedAllocatedInvitationCodes.length > 0 && (
+              <div className="admin-table-wrap invitation-modal-table">
+                <table className="admin-table">
+                  <thead><tr><th>CODE</th><th>TICKET TYPE</th><th>ALLOCATION</th><th>TABLE</th><th>STATUS</th></tr></thead>
+                  <tbody>
+                    {revokedAllocatedInvitationCodes.map((invitation) => (
+                      <tr key={invitation.id}>
+                        <td><code>{invitation.code ?? "-"}</code></td>
+                        <td>{invitation.ticketType === "couple" ? "Couple" : "Single"}</td>
+                        <td>{invitation.allocationType === "vip" ? "VIP" : "Regular"}</td>
+                        <td>{invitation.tableNumber ? String(invitation.tableNumber).padStart(2, "0") : "Auto"}</td>
+                        <td>
+                          <span className="admin-status revoked">
+                            {invitation.revokedAt ? `Revoked ${formatDate(invitation.revokedAt)}` : "Revoked"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
 
             {allocatedCodesError && <p className="admin-message" role="alert">{allocatedCodesError}</p>}
@@ -1220,18 +1335,81 @@ export default function AdminDashboard() {
               <button className="button button-outline" type="button" onClick={closeAllocatedTickets}>
                 Close
               </button>
+              {revokedAllocatedInvitationCount > 0 && (
+                <button
+                  className="button button-outline"
+                  type="button"
+                  onClick={() => setShowRevokedTickets((current) => !current)}
+                >
+                  {showRevokedTickets ? "Hide revoked tickets" : `View revoked tickets (${revokedAllocatedInvitationCount})`}
+                </button>
+              )}
               <button
                 className="button button-gold"
                 type="button"
                 onClick={() => void copyAllocatedTickets()}
                 disabled={
+                  showRevokedTickets ||
                   loadingAllocatedCodes ||
-                  !allocatedInvitationCodes.some(
+                  !visibleAllocatedInvitationCodes.some(
                     (invitation) => invitation.code && !invitation.revokedAt && !invitation.redeemedAt,
                   )
                 }
               >
                 Copy available codes
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {invitationCodeToRevoke !== null && (
+        <div className="invitation-modal-backdrop">
+          <section
+            className="invitation-modal invitation-confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="revoke-invitation-title"
+          >
+            <div className="invitation-modal-header">
+              <div>
+                <p className="eyebrow"><span /> CONFIRM REVOCATION</p>
+                <h2 id="revoke-invitation-title">Revoke invitation code?</h2>
+                <p>
+                  This code will be removed from available tickets and cannot be used again.
+                </p>
+              </div>
+              <button
+                className="invitation-modal-close"
+                type="button"
+                onClick={() => setInvitationCodeToRevoke(null)}
+                aria-label="Close revoke confirmation"
+                disabled={busy}
+              >
+                X
+              </button>
+            </div>
+            <div className="invitation-confirm-details">
+              <p><strong>Code:</strong> {invitationCodeToRevoke.code ?? "-"}</p>
+              <p><strong>Type:</strong> {invitationCodeToRevoke.ticketType === "couple" ? "Couple" : "Single"}</p>
+              <p><strong>Table:</strong> {invitationCodeToRevoke.tableNumber ? String(invitationCodeToRevoke.tableNumber).padStart(2, "0") : "Auto"}</p>
+            </div>
+            <div className="invitation-modal-actions">
+              <button
+                className="button button-outline"
+                type="button"
+                onClick={() => setInvitationCodeToRevoke(null)}
+                disabled={busy}
+              >
+                Cancel
+              </button>
+              <button
+                className="button button-gold"
+                type="button"
+                onClick={() => void confirmRevokeInvitationCode()}
+                disabled={busy}
+              >
+                Confirm revoke
               </button>
             </div>
           </section>

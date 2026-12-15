@@ -32,10 +32,18 @@ function createUniqueBatch(
   singleCount: number,
   coupleCount: number,
   allocationType: InvitationAllocationType,
-  tableNumber: number | null,
+  tableNumbers: number[],
 ): GeneratedInvitation[] {
   const generated: GeneratedInvitation[] = [];
   const codes = new Set<string>();
+  let tablePointer = 0;
+
+  const nextTableNumber = () => {
+    if (tableNumbers.length === 0) return null;
+    const tableNumber = tableNumbers[tablePointer % tableNumbers.length];
+    tablePointer += 1;
+    return tableNumber;
+  };
 
   for (const [ticketType, count] of [
     ["single", singleCount],
@@ -46,7 +54,13 @@ function createUniqueBatch(
       const code = generateInvitationCode();
       if (codes.has(code)) continue;
       codes.add(code);
-      generated.push({ code, ticketType, allocationType, tableNumber, id: hashInvitationCode(code) });
+      generated.push({
+        code,
+        ticketType,
+        allocationType,
+        tableNumber: nextTableNumber(),
+        id: hashInvitationCode(code),
+      });
       generatedForType += 1;
     }
   }
@@ -126,24 +140,32 @@ export async function POST(request: Request) {
 
     const assignedTo = typeof payload.assignedTo === "string" ? payload.assignedTo.trim() : "";
     const allocationType = payload.allocationType;
-    const requestedTableNumber = payload.tableNumber;
+    const requestedTableNumbers = payload.tableNumbers;
     const singleCount = payload.singleCount;
     const coupleCount = payload.coupleCount;
 
-    const tableNumber =
-      requestedTableNumber === undefined || requestedTableNumber === null
-        ? null
-        : typeof requestedTableNumber === "number" && Number.isInteger(requestedTableNumber)
-          ? requestedTableNumber
-          : NaN;
+    const tableNumbers =
+      requestedTableNumbers === undefined
+        ? []
+        : Array.isArray(requestedTableNumbers)
+          ? requestedTableNumbers
+          : null;
+
+    const hasValidTableNumbers =
+      tableNumbers !== null &&
+      tableNumbers.every(
+        (tableNumber) => typeof tableNumber === "number" && Number.isInteger(tableNumber),
+      ) &&
+      new Set(tableNumbers).size === tableNumbers.length;
 
     if (
       !assignedTo ||
       assignedTo.length > 60 ||
       (allocationType !== "vip" && allocationType !== "regular") ||
-      (tableNumber !== null && (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 15)) ||
-      (tableNumber !== null && allocationType === "vip" && tableNumber > 3) ||
-      (tableNumber !== null && allocationType === "regular" && tableNumber < 4) ||
+      !hasValidTableNumbers ||
+      (tableNumbers !== null && tableNumbers.some((tableNumber) => tableNumber < 1 || tableNumber > 15)) ||
+      (tableNumbers !== null && allocationType === "vip" && tableNumbers.some((tableNumber) => tableNumber > 3)) ||
+      (tableNumbers !== null && allocationType === "regular" && tableNumbers.some((tableNumber) => tableNumber < 4)) ||
       typeof singleCount !== "number" ||
       !Number.isInteger(singleCount) ||
       singleCount < 0 ||
@@ -159,7 +181,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const invitations = createUniqueBatch(singleCount, coupleCount, allocationType, tableNumber);
+    if (tableNumbers === null) {
+      return NextResponse.json(
+        { error: "Choose valid table numbers, or leave table choice on auto." },
+        { status: 400 },
+      );
+    }
+
+    const invitations = createUniqueBatch(singleCount, coupleCount, allocationType, tableNumbers);
     const firestore = getFirebaseDatabase();
     const references = invitations.map((invitation) =>
       firestore.collection("invitationCodes").doc(invitation.id),
@@ -169,7 +198,7 @@ export async function POST(request: Request) {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const batch = attempt === 0
         ? invitations
-        : createUniqueBatch(singleCount, coupleCount, allocationType, tableNumber);
+        : createUniqueBatch(singleCount, coupleCount, allocationType, tableNumbers);
       const batchReferences = attempt === 0
         ? references
         : batch.map((invitation) =>
