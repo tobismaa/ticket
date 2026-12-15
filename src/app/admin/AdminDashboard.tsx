@@ -765,7 +765,7 @@ export default function AdminDashboard() {
               <div>
                 <p className="eyebrow"><span /> STAFF ACCESS</p>
                 <h2>Host access codes</h2>
-                <p>Codes stay active until you revoke them. Reveal an active code whenever you need to share it again.</p>
+                <p>Each table can only be assigned to one active host. Revoke a host code to reassign its tables.</p>
               </div>
             </div>
             <form className="admin-code-form" onSubmit={generateCode}>
