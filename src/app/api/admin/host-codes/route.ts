@@ -8,6 +8,9 @@ import {
 } from "@/lib/access-control";
 import { FirebaseConfigurationError, getFirebaseDatabase, describeFirebaseAccessError } from "@/lib/firebase";
 
+const MIN_TABLE = 1;
+const MAX_TABLE = 15;
+
 export async function GET(request: Request) {
   await connection();
   try {
@@ -22,6 +25,14 @@ export async function GET(request: Request) {
         return {
           id: document.id,
           label: typeof data.label === "string" ? data.label : "Host",
+          tableRangeStart:
+            typeof data.tableRangeStart === "number" && Number.isInteger(data.tableRangeStart)
+              ? data.tableRangeStart
+              : null,
+          tableRangeEnd:
+            typeof data.tableRangeEnd === "number" && Number.isInteger(data.tableRangeEnd)
+              ? data.tableRangeEnd
+              : null,
           createdAt: typeof data.createdAt === "string" ? data.createdAt : "",
           revokedAt: typeof data.revokedAt === "string" ? data.revokedAt : null,
         };
@@ -56,10 +67,44 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json({ error: "Enter a name for this host code." }, { status: 400 });
     }
-    const label = payload.label.trim();
+    const data = payload as Record<string, unknown>;
+    const label = typeof data.label === "string" ? data.label.trim() : "";
     if (!label || label.length > 60) {
       return NextResponse.json(
         { error: "The host name must be between 1 and 60 characters." },
+        { status: 400 },
+      );
+    }
+
+    const rawStart =
+      typeof data.tableRangeStart === "number" && Number.isInteger(data.tableRangeStart)
+        ? data.tableRangeStart
+        : null;
+    const rawEnd =
+      typeof data.tableRangeEnd === "number" && Number.isInteger(data.tableRangeEnd)
+        ? data.tableRangeEnd
+        : null;
+
+    if (
+      (rawStart !== null && (rawStart < MIN_TABLE || rawStart > MAX_TABLE)) ||
+      (rawEnd !== null && (rawEnd < MIN_TABLE || rawEnd > MAX_TABLE))
+    ) {
+      return NextResponse.json(
+        { error: "Table range values must be between 1 and 15." },
+        { status: 400 },
+      );
+    }
+
+    if ((rawStart === null) !== (rawEnd === null)) {
+      return NextResponse.json(
+        { error: "Set both table range start and end, or leave both empty." },
+        { status: 400 },
+      );
+    }
+
+    if (rawStart !== null && rawEnd !== null && rawStart > rawEnd) {
+      return NextResponse.json(
+        { error: "Table range start cannot be greater than table range end." },
         { status: 400 },
       );
     }
@@ -69,12 +114,17 @@ export async function POST(request: Request) {
     const firestore = getFirebaseDatabase();
     await firestore.collection("hostAccessCodes").doc(hashHostAccessCode(accessCode)).create({
       label,
+      tableRangeStart: rawStart,
+      tableRangeEnd: rawEnd,
       createdAt,
       revokedAt: null,
       encryptedCode: encryptHostAccessCode(accessCode),
     });
 
-    return NextResponse.json({ accessCode, label, createdAt }, { status: 201 });
+    return NextResponse.json(
+      { accessCode, label, tableRangeStart: rawStart, tableRangeEnd: rawEnd, createdAt },
+      { status: 201 },
+    );
   } catch (error) {
     const firebaseAccessError = describeFirebaseAccessError(error);
     if (firebaseAccessError) {

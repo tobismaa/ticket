@@ -27,9 +27,20 @@ type CheckedInBooking = {
 type BookingSuggestion = {
   ticketCode: string;
   phone: string;
+  tableNumber: number | null;
   checkedInAt: string | null;
   attendees: Array<{ name: string }>;
 };
+
+function formatAssignedTables(tableRangeStart: number | null, tableRangeEnd: number | null) {
+  if (tableRangeStart === null || tableRangeEnd === null) {
+    return "All tables";
+  }
+  if (tableRangeStart === tableRangeEnd) {
+    return `Table ${String(tableRangeStart).padStart(2, "0")}`;
+  }
+  return `Tables ${String(tableRangeStart).padStart(2, "0")}-${String(tableRangeEnd).padStart(2, "0")}`;
+}
 
 export default function HostScanner() {
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -37,6 +48,8 @@ export default function HostScanner() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [accessCode, setAccessCode] = useState("");
   const [hostLabel, setHostLabel] = useState("");
+  const [tableRangeStart, setTableRangeStart] = useState<number | null>(null);
+  const [tableRangeEnd, setTableRangeEnd] = useState<number | null>(null);
   const [checkedIn, setCheckedIn] = useState<CheckedInBooking[]>([]);
   const [listSearch, setListSearch] = useState("");
   const [activeView, setActiveView] = useState<"scan" | "list">("scan");
@@ -52,11 +65,15 @@ export default function HostScanner() {
     const response = await fetch("/api/host/check-ins");
     const result = (await response.json()) as {
       hostLabel?: string;
+      tableRangeStart?: number | null;
+      tableRangeEnd?: number | null;
       checkedIn?: CheckedInBooking[];
       error?: string;
     };
     if (!response.ok) throw new Error(result.error ?? "The checked-in list could not be loaded.");
     setHostLabel(result.hostLabel ?? "");
+    setTableRangeStart(typeof result.tableRangeStart === "number" ? result.tableRangeStart : null);
+    setTableRangeEnd(typeof result.tableRangeEnd === "number" ? result.tableRangeEnd : null);
     setCheckedIn(result.checkedIn ?? []);
   }
 
@@ -64,7 +81,13 @@ export default function HostScanner() {
     let active = true;
     void fetch("/api/host/session")
       .then(async (response) => {
-        const result = (await response.json()) as { authorized?: boolean; label?: string; error?: string };
+        const result = (await response.json()) as {
+          authorized?: boolean;
+          label?: string;
+          tableRangeStart?: number | null;
+          tableRangeEnd?: number | null;
+          error?: string;
+        };
         if (response.status === 401) {
           if (active) setAuthorized(false);
           return;
@@ -73,6 +96,8 @@ export default function HostScanner() {
         if (!active) return;
         setAuthorized(Boolean(result.authorized));
         setHostLabel(result.label ?? "");
+        setTableRangeStart(typeof result.tableRangeStart === "number" ? result.tableRangeStart : null);
+        setTableRangeEnd(typeof result.tableRangeEnd === "number" ? result.tableRangeEnd : null);
         if (result.authorized) await loadCheckedIn();
       })
       .catch((error: unknown) => {
@@ -95,11 +120,18 @@ export default function HostScanner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ accessCode }),
       });
-      const result = (await response.json()) as { label?: string; error?: string };
+      const result = (await response.json()) as {
+        label?: string;
+        tableRangeStart?: number | null;
+        tableRangeEnd?: number | null;
+        error?: string;
+      };
       if (!response.ok) throw new Error(result.error ?? "Host access could not be started.");
       setAuthorized(true);
       setAccessCode("");
       setHostLabel(result.label ?? "");
+      setTableRangeStart(typeof result.tableRangeStart === "number" ? result.tableRangeStart : null);
+      setTableRangeEnd(typeof result.tableRangeEnd === "number" ? result.tableRangeEnd : null);
       await loadCheckedIn();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Host access could not be started.");
@@ -117,6 +149,8 @@ export default function HostScanner() {
       setAuthorized(false);
       setBooking(null);
       setCheckedIn([]);
+      setTableRangeStart(null);
+      setTableRangeEnd(null);
       setMessage("");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Host access could not be closed.");
@@ -338,6 +372,7 @@ export default function HostScanner() {
 
       <div className="host-toolbar">
         <span>Signed in as <strong>{hostLabel || "Event host"}</strong></span>
+        <span>Assigned tables: <strong>{formatAssignedTables(tableRangeStart, tableRangeEnd)}</strong></span>
         <button className="quiet-button" type="button" onClick={() => void leaveHostArea()} disabled={busy}>Sign out</button>
       </div>
       <div className="host-tabs" role="tablist" aria-label="Host tools">
@@ -526,6 +561,7 @@ export default function HostScanner() {
                     <strong>{suggestion.attendees.map((guest) => guest.name).join(" & ") || "Guest"}</strong>
                     <span>
                       {suggestion.phone || "No phone"}
+                      {typeof suggestion.tableNumber === "number" ? ` · Table ${String(suggestion.tableNumber).padStart(2, "0")}` : ""}
                       {suggestion.checkedInAt ? " - Checked in" : ""}
                     </span>
                   </button>

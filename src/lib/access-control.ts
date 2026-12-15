@@ -13,6 +13,12 @@ export const HOST_COOKIE = "kingdom_host";
 const ADMIN_SESSION_SECONDS = 12 * 60 * 60;
 const HOST_SESSION_SECONDS = 7 * 24 * 60 * 60;
 
+export type HostAccessScope = {
+  label: string;
+  tableRangeStart: number | null;
+  tableRangeEnd: number | null;
+};
+
 export class AccessConfigurationError extends Error {
   constructor(message: string) {
     super(message);
@@ -169,6 +175,11 @@ export function decryptInvitationCode(encryptedCode: string) {
 }
 
 export async function getActiveHostLabel(request: Request) {
+  const activeHost = await getActiveHostAccessScope(request);
+  return activeHost?.label ?? null;
+}
+
+export async function getActiveHostAccessScope(request: Request): Promise<HostAccessScope | null> {
   const codeId = readHostSessionCodeId(request);
   if (!codeId) return null;
 
@@ -177,8 +188,43 @@ export async function getActiveHostLabel(request: Request) {
     .doc(codeId)
     .get();
   if (!snapshot.exists || snapshot.get("revokedAt")) return null;
+
   const label = snapshot.get("label");
-  return typeof label === "string" && label ? label : null;
+  if (typeof label !== "string" || !label) {
+    return null;
+  }
+
+  const tableRangeStart = snapshot.get("tableRangeStart");
+  const tableRangeEnd = snapshot.get("tableRangeEnd");
+  const normalizedStart =
+    typeof tableRangeStart === "number" && Number.isInteger(tableRangeStart)
+      ? tableRangeStart
+      : null;
+  const normalizedEnd =
+    typeof tableRangeEnd === "number" && Number.isInteger(tableRangeEnd)
+      ? tableRangeEnd
+      : null;
+
+  return {
+    label,
+    tableRangeStart: normalizedStart,
+    tableRangeEnd: normalizedEnd,
+  };
+}
+
+export function isTableInHostScope(
+  tableNumber: number | null | undefined,
+  hostScope: Pick<HostAccessScope, "tableRangeStart" | "tableRangeEnd">,
+) {
+  if (tableNumber === null || tableNumber === undefined || !Number.isInteger(tableNumber)) {
+    return false;
+  }
+
+  if (hostScope.tableRangeStart === null || hostScope.tableRangeEnd === null) {
+    return true;
+  }
+
+  return tableNumber >= hostScope.tableRangeStart && tableNumber <= hostScope.tableRangeEnd;
 }
 
 export function cookieOptions(maxAge: number) {

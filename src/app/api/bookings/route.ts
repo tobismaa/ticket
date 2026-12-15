@@ -173,6 +173,25 @@ export async function POST(request: Request) {
         );
       }
 
+      const tablePreference = invitationData?.tableNumber;
+      const preferredTableNumber =
+        typeof tablePreference === "number" && Number.isInteger(tablePreference)
+          ? tablePreference
+          : null;
+
+      if (preferredTableNumber !== null) {
+        if (preferredTableNumber < 1 || preferredTableNumber > TABLES.length) {
+          throw new Error("The invitation code data is invalid.");
+        }
+        const allowedTables = allocationType === "vip" ? VIP_TABLES : REGULAR_TABLES;
+        if (!allowedTables.includes(preferredTableNumber)) {
+          throw new InvitationRedemptionError(
+            "This invitation code is not valid for the selected table allocation.",
+            400,
+          );
+        }
+      }
+
       const [existingPhoneDigits, existingLegacyPhone] = await Promise.all([
         transaction.get(
           firestore.collection("bookings").where("phoneDigits", "==", phoneDigits).limit(1),
@@ -193,14 +212,18 @@ export async function POST(request: Request) {
       const seatCounts = allocatorSnapshot.exists && allocator?.version === 2
         ? readSeatCounts(allocator.seatCounts)
         : migrateSeatCounts(await transaction.get(firestore.collection("bookings")));
-      const eligibleTables = allocationType === "vip" ? VIP_TABLES : REGULAR_TABLES;
+      const eligibleTables = preferredTableNumber !== null
+        ? [preferredTableNumber]
+        : (allocationType === "vip" ? VIP_TABLES : REGULAR_TABLES);
       const tableNumber = eligibleTables.find(
         (candidate) =>
           seatCounts[String(candidate)] + guests.length <= TABLE_CAPACITY,
       );
       if (tableNumber === undefined) {
         throw new InvitationRedemptionError(
-          `No seats remain for ${allocationType === "vip" ? "VIP" : "regular"} reservations.`,
+          preferredTableNumber !== null
+            ? `No seats remain for table ${preferredTableNumber}.`
+            : `No seats remain for ${allocationType === "vip" ? "VIP" : "regular"} reservations.`,
           409,
         );
       }

@@ -29,6 +29,8 @@ type DashboardData = {
 type HostCode = {
   id: string;
   label: string;
+  tableRangeStart: number | null;
+  tableRangeEnd: number | null;
   createdAt: string;
   revokedAt: string | null;
 };
@@ -38,6 +40,7 @@ type InvitationCode = {
   assignedTo: string;
   ticketType: "single" | "couple";
   allocationType: "vip" | "regular";
+  tableNumber: number | null;
   createdAt: string;
   redeemedAt: string | null;
   bookingId: string | null;
@@ -52,9 +55,18 @@ type InvitationCodeGroup = {
   latestCreatedAt: string;
   ticketSummary: string;
   allocationSummary: string;
+  tableSummary: string;
   availableCount: number;
   redeemedCount: number;
   revokedCount: number;
+};
+
+type TableStatus = {
+  tableNumber: number;
+  allocationType: "vip" | "regular";
+  capacity: number;
+  used: number;
+  left: number;
 };
 
 type ApiError = { error?: string };
@@ -66,9 +78,15 @@ async function responseError<T>(response: Response, fallback: string): Promise<T
 }
 
 function formatDate(value: string | null) {
-  if (!value) return "—";
+  if (!value) return "-";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "-" : date.toLocaleString();
+}
+
+function formatTableRange(start: number | null, end: number | null) {
+  if (start === null || end === null) return "All tables";
+  if (start === end) return `Table ${String(start).padStart(2, "0")}`;
+  return `Tables ${String(start).padStart(2, "0")}-${String(end).padStart(2, "0")}`;
 }
 
 export default function AdminDashboard() {
@@ -79,27 +97,32 @@ export default function AdminDashboard() {
   const [invitationCodes, setInvitationCodes] = useState<InvitationCode[]>([]);
   const [revealedCodes, setRevealedCodes] = useState<Record<string, string>>({});
   const [selectedInvitationHolder, setSelectedInvitationHolder] = useState<string | null>(null);
+  const [showInvitationModal, setShowInvitationModal] = useState(false);
   const [allocatedInvitationCodes, setAllocatedInvitationCodes] = useState<AllocatedInvitationCode[]>([]);
   const [loadingAllocatedCodes, setLoadingAllocatedCodes] = useState(false);
   const [allocatedCodesError, setAllocatedCodesError] = useState("");
   const [codeLabel, setCodeLabel] = useState("");
+  const [hostTableRangeStart, setHostTableRangeStart] = useState("1");
+  const [hostTableRangeEnd, setHostTableRangeEnd] = useState("15");
   const [newCode, setNewCode] = useState("");
   const [invitationHolder, setInvitationHolder] = useState("");
   const [singleCount, setSingleCount] = useState("0");
   const [coupleCount, setCoupleCount] = useState("0");
-  const [allocationType, setAllocationType] = useState<"vip" | "regular">("regular");
+  const [allocationSelection, setAllocationSelection] = useState("regular:auto");
+  const [tableStatus, setTableStatus] = useState<TableStatus[]>([]);
   const [generatedInvitationCodes, setGeneratedInvitationCodes] = useState<GeneratedInvitationCode[]>([]);
   const [search, setSearch] = useState("");
   const [checkInSearch, setCheckInSearch] = useState("");
-  const [activeSection, setActiveSection] = useState<"overview" | "reservations" | "check-ins" | "host-access" | "invitations">("overview");
+  const [activeSection, setActiveSection] = useState<"overview" | "reservations" | "check-ins" | "host-access" | "invitations" | "tables">("overview");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   async function loadDashboard() {
-    const [summaryResponse, codesResponse, invitationCodesResponse] = await Promise.all([
+    const [summaryResponse, codesResponse, invitationCodesResponse, tablesResponse] = await Promise.all([
       fetch("/api/admin/summary"),
       fetch("/api/admin/host-codes"),
       fetch("/api/admin/invitation-codes"),
+      fetch("/api/admin/tables"),
     ]);
     const summary = await responseError<DashboardData>(summaryResponse, "Dashboard could not be loaded.");
     const codeResult = await responseError<{ codes: HostCode[] }>(
@@ -110,9 +133,14 @@ export default function AdminDashboard() {
       invitationCodesResponse,
       "Invitation codes could not be loaded.",
     );
+    const tableResult = await responseError<{ tables: TableStatus[] }>(
+      tablesResponse,
+      "Table availability could not be loaded.",
+    );
     setDashboard(summary);
     setCodes(codeResult.codes);
     setInvitationCodes(invitationCodeResult.codes);
+    setTableStatus(tableResult.tables);
   }
 
   useEffect(() => {
@@ -163,7 +191,7 @@ export default function AdminDashboard() {
       const ticketSummary = [
         singleCount > 0 ? `${singleCount} single` : "",
         coupleCount > 0 ? `${coupleCount} couple` : "",
-      ].filter(Boolean).join(" · ");
+      ].filter(Boolean).join(" - ");
 
       return {
         assignedTo,
@@ -175,13 +203,44 @@ export default function AdminDashboard() {
         ticketSummary,
         allocationSummary: allocationTypes
           .map((type) => type === "vip" ? "VIP" : "Regular")
-          .join(" · "),
+          .join(" - "),
+        tableSummary: (() => {
+          const tableKeys = Array.from(
+            new Set(codes.map((code) => (code.tableNumber === null ? "auto" : String(code.tableNumber)))),
+          );
+          if (tableKeys.length === 1) {
+            const only = tableKeys[0];
+            return only === "auto" ? "Auto" : `Table ${only.padStart(2, "0")}`;
+          }
+          return "Mixed";
+        })(),
         availableCount: codes.filter((code) => !code.revokedAt && !code.redeemedAt).length,
         redeemedCount: codes.filter((code) => Boolean(code.redeemedAt)).length,
         revokedCount: codes.filter((code) => Boolean(code.revokedAt)).length,
       };
     }).sort((left, right) => right.latestCreatedAt.localeCompare(left.latestCreatedAt));
   }, [invitationCodes]);
+
+  const allocationOptions = useMemo(() => {
+    const sortedTables = [...tableStatus].sort((left, right) => left.tableNumber - right.tableNumber);
+    const options = [
+      { value: "regular:auto", label: "Regular - Auto (first available)", disabled: false },
+      { value: "vip:auto", label: "VIP - Auto (first available)", disabled: false },
+    ];
+
+    for (const table of sortedTables) {
+      const allocationLabel = table.allocationType === "vip" ? "VIP" : "Regular";
+      const tableLabel = `Table ${String(table.tableNumber).padStart(2, "0")}`;
+      options.push({
+        value: `${table.allocationType}:${table.tableNumber}`,
+        label: `${allocationLabel} - ${tableLabel} - ${table.left} left`,
+        disabled: table.left <= 0,
+      });
+    }
+
+    return options;
+  }, [tableStatus]);
+
 
   const visibleCheckIns = useMemo(() => {
     const term = checkInSearch.trim().toLowerCase();
@@ -238,6 +297,21 @@ export default function AdminDashboard() {
 
   async function generateCode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const tableRangeStartValue = Number(hostTableRangeStart);
+    const tableRangeEndValue = Number(hostTableRangeEnd);
+    if (
+      !Number.isInteger(tableRangeStartValue) ||
+      !Number.isInteger(tableRangeEndValue) ||
+      tableRangeStartValue < 1 ||
+      tableRangeStartValue > 15 ||
+      tableRangeEndValue < 1 ||
+      tableRangeEndValue > 15 ||
+      tableRangeStartValue > tableRangeEndValue
+    ) {
+      setMessage("Enter a valid table range from 1 to 15.");
+      return;
+    }
+
     setBusy(true);
     setMessage("");
     setNewCode("");
@@ -245,7 +319,11 @@ export default function AdminDashboard() {
       const response = await fetch("/api/admin/host-codes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ label: codeLabel }),
+        body: JSON.stringify({
+          label: codeLabel,
+          tableRangeStart: tableRangeStartValue,
+          tableRangeEnd: tableRangeEndValue,
+        }),
       });
       const result = await responseError<{ accessCode: string }>(
         response,
@@ -253,6 +331,8 @@ export default function AdminDashboard() {
       );
       setNewCode(result.accessCode);
       setCodeLabel("");
+      setHostTableRangeStart("1");
+      setHostTableRangeEnd("15");
       await loadDashboard();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Host access code could not be created.");
@@ -336,6 +416,10 @@ export default function AdminDashboard() {
     setMessage("");
     setGeneratedInvitationCodes([]);
     try {
+      const [selectedAllocationType, selectedTableValue] = allocationSelection.split(":");
+      const invitationAllocationType = selectedAllocationType === "vip" ? "vip" : "regular";
+      const invitationTableNumber = selectedTableValue === "auto" ? null : Number(selectedTableValue);
+
       const response = await fetch("/api/admin/invitation-codes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -343,7 +427,8 @@ export default function AdminDashboard() {
           assignedTo: invitationHolder,
           singleCount: Number(singleCount),
           coupleCount: Number(coupleCount),
-          allocationType,
+          allocationType: invitationAllocationType,
+          tableNumber: invitationTableNumber,
         }),
       });
       const result = await responseError<{ codes: GeneratedInvitationCode[] }>(
@@ -351,9 +436,11 @@ export default function AdminDashboard() {
         "Invitation codes could not be created.",
       );
       setGeneratedInvitationCodes(result.codes);
+      setShowInvitationModal(false);
       setSingleCount("0");
       setCoupleCount("0");
-      setAllocationType("regular");
+      setAllocationSelection("regular:auto");
+      
       await loadDashboard();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Invitation codes could not be created.");
@@ -364,7 +451,7 @@ export default function AdminDashboard() {
 
   async function copyGeneratedInvitationCodes() {
     const content = generatedInvitationCodes
-      .map((invitation) => `${invitation.code} - ${invitation.ticketType} - ${invitation.allocationType}`)
+      .map((invitation) => `${invitation.code} - ${invitation.ticketType} - ${invitation.allocationType} - ${invitation.tableNumber ? `table ${invitation.tableNumber}` : "auto"}`)
       .join("\n");
     try {
       await navigator.clipboard.writeText(content);
@@ -421,7 +508,7 @@ export default function AdminDashboard() {
 
     const content = availableCodes
       .map((invitation) =>
-        `${invitation.code} - ${invitation.ticketType} - ${invitation.allocationType}`,
+        `${invitation.code} - ${invitation.ticketType} - ${invitation.allocationType} - ${invitation.tableNumber ? `table ${invitation.tableNumber}` : "auto"}`,
       )
       .join("\n");
     try {
@@ -477,6 +564,7 @@ export default function AdminDashboard() {
       setInvitationCodes([]);
       setRevealedCodes({});
       closeAllocatedTickets();
+      setShowInvitationModal(false);
       setNewCode("");
       setGeneratedInvitationCodes([]);
       setMessage("");
@@ -487,7 +575,7 @@ export default function AdminDashboard() {
     }
   }
 
-  function navigateSection(section: "overview" | "reservations" | "check-ins" | "host-access" | "invitations") {
+  function navigateSection(section: "overview" | "reservations" | "check-ins" | "host-access" | "invitations" | "tables") {
     setActiveSection(section);
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (section === "check-ins") void refresh();
@@ -512,8 +600,8 @@ export default function AdminDashboard() {
               minLength={16}
             />
             <button className="button button-gold" type="submit" disabled={busy || authorized === null}>
-              {authorized === null ? "Checking access…" : busy ? "Opening…" : "Open admin area"}
-              <span aria-hidden="true">↗</span>
+              {authorized === null ? "Checking access..." : busy ? "Opening..." : "Open admin area"}
+              <span aria-hidden="true">-&gt;</span>
             </button>
           </form>
           {message && <p className="admin-message" role="alert">{message}</p>}
@@ -572,11 +660,19 @@ export default function AdminDashboard() {
           >
             <span>05</span>Invitations
           </button>
+          <button
+            type="button"
+            className={activeSection === "tables" ? "active" : ""}
+            aria-pressed={activeSection === "tables"}
+            onClick={() => navigateSection("tables")}
+          >
+            <span>06</span>Tables
+          </button>
         </nav>
 
         <div className="admin-sidebar-footer">
-          <span className="admin-sidebar-date">SATURDAY · DECEMBER 26, 2026</span>
-          <a href="/host">Host check-in <span aria-hidden="true">↗</span></a>
+          <span className="admin-sidebar-date">SATURDAY - DECEMBER 26, 2026</span>
+          <a href="/host">Host check-in <span aria-hidden="true">-></span></a>
           <button type="button" onClick={() => void closeAdmin()} disabled={busy}>
             Close admin area
           </button>
@@ -592,7 +688,8 @@ export default function AdminDashboard() {
                 activeSection === "reservations" ? <>Guest <em>reservations.</em></> :
                   activeSection === "check-ins" ? <>Check-in <em>records.</em></> :
                     activeSection === "host-access" ? <>Host <em>access.</em></> :
-                      <>Invitation <em>codes.</em></>}
+                      activeSection === "invitations" ? <>Invitation <em>codes.</em></> :
+                        <>Table <em>status.</em></>}
             </h1>
             <p>
               {activeSection === "overview"
@@ -603,7 +700,9 @@ export default function AdminDashboard() {
                     ? "Review guest arrivals, table assignments, and check-in times."
                     : activeSection === "host-access"
                       ? "Create and manage the codes used by event staff."
-                      : "Generate single-use guest invitation codes and track redemptions."}
+                      : activeSection === "invitations"
+                        ? "Generate single-use guest invitation codes and track redemptions."
+                        : "View all tables, occupied seats, and seats remaining."}
             </p>
           </div>
           <div className="admin-actions">
@@ -627,17 +726,17 @@ export default function AdminDashboard() {
               <article className="admin-overview-card">
                 <p className="eyebrow"><span /> GUEST MANAGEMENT</p>
                 <h2>Reservations</h2>
-                <p>{dashboard?.stats.totalBookings ?? 0} bookings · {dashboard?.stats.totalGuests ?? 0} guests</p>
+                <p>{dashboard?.stats.totalBookings ?? 0} bookings - {dashboard?.stats.totalGuests ?? 0} guests</p>
                 <button className="table-action" type="button" onClick={() => navigateSection("reservations")}>
-                  Open guest list <span aria-hidden="true">↗</span>
+                  Open guest list <span aria-hidden="true">-></span>
                 </button>
               </article>
               <article className="admin-overview-card">
                 <p className="eyebrow"><span /> ARRIVAL RECORDS</p>
                 <h2>Check-ins</h2>
-                <p>{dashboard?.stats.checkedInBookings ?? 0} tickets · {dashboard?.stats.checkedInGuests ?? 0} guests checked in</p>
+                <p>{dashboard?.stats.checkedInBookings ?? 0} tickets - {dashboard?.stats.checkedInGuests ?? 0} guests checked in</p>
                 <button className="table-action" type="button" onClick={() => navigateSection("check-ins")}>
-                  View check-in records <span aria-hidden="true">↗</span>
+                  View check-in records <span aria-hidden="true">-></span>
                 </button>
               </article>
               <article className="admin-overview-card">
@@ -645,7 +744,7 @@ export default function AdminDashboard() {
                 <h2>Host access</h2>
                 <p>{codes.filter((code) => !code.revokedAt).length} active access codes</p>
                 <button className="table-action" type="button" onClick={() => navigateSection("host-access")}>
-                  Manage host codes <span aria-hidden="true">↗</span>
+                  Manage host codes <span aria-hidden="true">-></span>
                 </button>
               </article>
               <article className="admin-overview-card">
@@ -653,7 +752,7 @@ export default function AdminDashboard() {
                 <h2>Invitation codes</h2>
                 <p>{invitationCodes.filter((code) => !code.revokedAt && !code.redeemedAt).length} available codes</p>
                 <button className="table-action" type="button" onClick={() => navigateSection("invitations")}>
-                  Generate invitations <span aria-hidden="true">↗</span>
+                  Generate invitations <span aria-hidden="true">-></span>
                 </button>
               </article>
             </div>
@@ -681,7 +780,33 @@ export default function AdminDashboard() {
                   required
                 />
               </div>
-              <button className="button button-gold" type="submit" disabled={busy}>Generate host code <span aria-hidden="true">↗</span></button>
+              <div>
+                <label htmlFor="host-table-range-start">Table range start</label>
+                <input
+                  id="host-table-range-start"
+                  type="number"
+                  min="1"
+                  max="15"
+                  step="1"
+                  value={hostTableRangeStart}
+                  onChange={(event) => setHostTableRangeStart(event.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="host-table-range-end">Table range end</label>
+                <input
+                  id="host-table-range-end"
+                  type="number"
+                  min="1"
+                  max="15"
+                  step="1"
+                  value={hostTableRangeEnd}
+                  onChange={(event) => setHostTableRangeEnd(event.target.value)}
+                  required
+                />
+              </div>
+              <button className="button button-gold" type="submit" disabled={busy}>Generate host code <span aria-hidden="true">-></span></button>
             </form>
             {newCode && (
               <div className="generated-code">
@@ -693,14 +818,15 @@ export default function AdminDashboard() {
             {codes.length > 0 ? (
               <div className="admin-table-wrap">
                 <table className="admin-table">
-                  <thead><tr><th>HOST / TEAM</th><th>CREATED</th><th>ACCESS CODE</th><th>STATUS</th><th /></tr></thead>
+                  <thead><tr><th>HOST / TEAM</th><th>TABLE RANGE</th><th>CREATED</th><th>ACCESS CODE</th><th>STATUS</th><th /></tr></thead>
                   <tbody>
                     {codes.map((code) => (
                       <tr key={code.id}>
                         <td>{code.label}</td>
+                        <td>{formatTableRange(code.tableRangeStart, code.tableRangeEnd)}</td>
                         <td>{formatDate(code.createdAt)}</td>
                         <td>
-                          {code.revokedAt ? "—" : revealedCodes[code.id] ? (
+                          {code.revokedAt ? "-" : revealedCodes[code.id] ? (
                             <div className="saved-code-cell">
                               <code>{revealedCodes[code.id]}</code>
                               <button className="table-action" type="button" onClick={() => void copySavedCode(code.id)}>Copy</button>
@@ -727,10 +853,231 @@ export default function AdminDashboard() {
               <div>
                 <p className="eyebrow"><span /> GUEST INVITATIONS</p>
                 <h2>Generate invitation codes</h2>
-                <p>Generate 1–100 five-character codes per batch. Each code covers one registration and can be shared by its holder.</p>
+                <p>Generate 1-100 five-character codes per batch. Each code covers one registration and can be shared by its holder.</p>
               </div>
             </div>
-            <form className="admin-code-form invitation-code-form" onSubmit={generateInvitationCodes}>
+            <div className="admin-actions invitation-create-trigger">
+              <button
+                className="button button-gold"
+                type="button"
+                onClick={() => setShowInvitationModal(true)}
+                disabled={busy}
+              >
+                Generate guest invitation codes <span aria-hidden="true">-></span>
+              </button>
+            </div>
+
+            {generatedInvitationCodes.length > 0 && (
+              <div className="invitation-generated">
+                <div className="invitation-generated-heading">
+                  <div>
+                    <strong>{generatedInvitationCodes.length} codes created for {generatedInvitationCodes[0]?.assignedTo}</strong>
+                    <span>Copy and share the codes. Each one can be redeemed once.</span>
+                  </div>
+                  <button className="button button-outline" type="button" onClick={() => void copyGeneratedInvitationCodes()}>
+                    Copy all codes
+                  </button>
+                </div>
+                <div className="invitation-code-list">
+                  {generatedInvitationCodes.map((invitation) => (
+                    <div key={invitation.id}>
+                      <code>{invitation.code}</code>
+                      <span>{invitation.ticketType === "couple" ? "Couple" : "Single"}</span>
+                      <span>{invitation.allocationType === "vip" ? "VIP" : "Regular"}</span>
+                      <span>{invitation.tableNumber ? `Table ${String(invitation.tableNumber).padStart(2, "0")}` : "Auto"}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="admin-panel-heading invitation-table-heading">
+              <div>
+                <h2>Invitation allocations</h2>
+                <p>One row per code holder. Open an allocation to view and copy available codes.</p>
+              </div>
+            </div>
+            {groupedInvitationCodes.length > 0 ? (
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead><tr><th>CODE HOLDER</th><th>TICKETS</th><th>TYPES</th><th>ALLOCATION</th><th>TABLE</th><th>STATUS</th><th>LAST ISSUED</th><th /></tr></thead>
+                  <tbody>
+                    {groupedInvitationCodes.map((group) => (
+                      <tr key={group.assignedTo}>
+                        <td>{group.assignedTo}</td>
+                        <td>{group.codes.length}</td>
+                        <td>{group.ticketSummary}</td>
+                        <td>{group.allocationSummary}</td>
+                        <td>{group.tableSummary}</td>
+                        <td>
+                          <span className="admin-status active">{group.availableCount} available</span>
+                          <br />
+                          <span className="admin-status pending">{group.redeemedCount} redeemed</span>
+                          {group.revokedCount > 0 && (
+                            <>
+                              <br />
+                              <span className="admin-status revoked">{group.revokedCount} revoked</span>
+                            </>
+                          )}
+                        </td>
+                        <td>{formatDate(group.latestCreatedAt)}</td>
+                        <td>
+                          <button
+                            className="table-action"
+                            type="button"
+                            onClick={() => void viewAllocatedTickets(group.assignedTo)}
+                          >
+                            View allocated tickets
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="admin-empty">No invitation codes created yet.</p>}
+          </section>
+        )}
+
+        {activeSection === "tables" && (
+          <section className="admin-panel">
+            <div className="admin-panel-heading invitation-table-heading">
+              <div>
+                <p className="eyebrow"><span /> TABLE MANAGEMENT</p>
+                <h2>Table availability</h2>
+                <p>Check all tables to see occupied seats and seats left.</p>
+              </div>
+            </div>
+            {tableStatus.length > 0 ? (
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead><tr><th>TABLE</th><th>ALLOCATION</th><th>OCCUPIED</th><th>LEFT</th><th>CAPACITY</th></tr></thead>
+                  <tbody>
+                    {tableStatus.map((table) => (
+                      <tr key={table.tableNumber}>
+                        <td>{String(table.tableNumber).padStart(2, "0")}</td>
+                        <td>{table.allocationType === "vip" ? "VIP" : "Regular"}</td>
+                        <td>{table.used}</td>
+                        <td>{table.left}</td>
+                        <td>{table.capacity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="admin-empty">Table availability has not loaded yet.</p>
+            )}
+          </section>
+        )}
+        {activeSection === "reservations" && (
+          <section className="admin-panel">
+            <div className="admin-panel-heading">
+              <div>
+                <p className="eyebrow"><span /> GUEST LIST</p>
+                <h2>Reservations</h2>
+              </div>
+              <input
+                className="admin-search"
+                aria-label="Search reservations"
+                placeholder="Search names, code holder, or phone"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+            {visibleBookings.length > 0 ? (
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead><tr><th>GUESTS</th><th>CODE HOLDER</th><th>PHONE</th><th>TICKET</th><th>ALLOCATION</th><th>TABLE</th><th>SEATS</th><th>CHECK-IN</th></tr></thead>
+                  <tbody>
+                    {visibleBookings.map((booking) => (
+                      <tr key={booking.id}>
+                        <td>{booking.attendees.map((attendee) => attendee.name).join(" & ") || "-"}</td>
+                        <td>{booking.invitationHolder || "-"}</td>
+                        <td>{booking.phone || "-"}</td>
+                        <td>{booking.ticketType === "couple" ? "Couple" : "Single"}</td>
+                        <td>{booking.allocationType === "vip" ? "VIP" : "Regular"}</td>
+                        <td>{booking.tableNumber === null ? "-" : String(booking.tableNumber).padStart(2, "0")}</td>
+                        <td>{booking.seatAssignments.join(", ") || "-"}</td>
+                        <td><span className={`admin-status ${booking.checkedInAt ? "active" : "pending"}`}>{booking.checkedInAt ? formatDate(booking.checkedInAt) : "Not checked in"}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="admin-empty">{search ? "No reservations match that search." : "No reservations yet."}</p>}
+          </section>
+        )}
+        {activeSection === "check-ins" && (
+          <section className="admin-panel">
+            <div className="admin-panel-heading">
+              <div>
+                <p className="eyebrow"><span /> ARRIVAL RECORDS</p>
+                <h2>Checked-in guests</h2>
+                <p>Each record is saved when a host confirms a ticket check-in.</p>
+              </div>
+              <input
+                className="admin-search"
+                aria-label="Search check-in records"
+                placeholder="Search guest, table, or code holder"
+                value={checkInSearch}
+                onChange={(event) => setCheckInSearch(event.target.value)}
+              />
+            </div>
+            {visibleCheckIns.length > 0 ? (
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead><tr><th>GUESTS</th><th>CODE HOLDER</th><th>PHONE</th><th>TICKET</th><th>ALLOCATION</th><th>TABLE</th><th>SEATS</th><th>CHECKED IN AT</th></tr></thead>
+                  <tbody>
+                    {visibleCheckIns.map((booking) => (
+                      <tr key={booking.id}>
+                        <td>{booking.attendees.map((attendee) => attendee.name).join(" & ") || "-"}</td>
+                        <td>{booking.invitationHolder || "-"}</td>
+                        <td>{booking.phone || "-"}</td>
+                        <td>{booking.ticketType === "couple" ? "Couple" : "Single"}</td>
+                        <td>{booking.allocationType === "vip" ? "VIP" : "Regular"}</td>
+                        <td>{booking.tableNumber === null ? "-" : String(booking.tableNumber).padStart(2, "0")}</td>
+                        <td>{booking.seatAssignments.join(", ") || "-"}</td>
+                        <td>{formatDate(booking.checkedInAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="admin-empty">
+                {checkInSearch ? "No check-in records match that search." : "No guests have checked in yet."}
+              </p>
+            )}
+          </section>
+        )}
+        {message && <p className="admin-message" role="status">{message}</p>}
+      </section>
+      {showInvitationModal && (
+        <div className="invitation-modal-backdrop">
+          <section
+            className="invitation-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="generate-invitations-title"
+          >
+            <div className="invitation-modal-header">
+              <div>
+                <p className="eyebrow"><span /> GUEST INVITATIONS</p>
+                <h2 id="generate-invitations-title">Generate invitation codes</h2>
+                <p>Fill the details below to generate invitation codes for a selected holder and table allocation.</p>
+              </div>
+              <button
+                className="invitation-modal-close"
+                type="button"
+                onClick={() => setShowInvitationModal(false)}
+                aria-label="Close invitation generator"
+              >
+                X
+              </button>
+            </div>
+
+            <form className="admin-code-form invitation-code-form invitation-modal-form" onSubmit={generateInvitationCodes}>
               <div className="invitation-holder-field">
                 <label htmlFor="invitation-holder">Assigned code holder</label>
                 <input
@@ -773,173 +1120,34 @@ export default function AdminDashboard() {
                 <label htmlFor="allocation-type">Guest allocation</label>
                 <select
                   id="allocation-type"
-                  value={allocationType}
-                  onChange={(event) =>
-                    setAllocationType(event.target.value === "vip" ? "vip" : "regular")
-                  }
+                  value={allocationSelection}
+                  onChange={(event) => setAllocationSelection(event.target.value)}
                 >
-                  <option value="regular">Regular · Tables 4–15</option>
-                  <option value="vip">VIP · Tables 1–3</option>
-                </select>
-              </div>
-              <button className="button button-gold" type="submit" disabled={busy}>
-                Generate invitation codes <span aria-hidden="true">↗</span>
-              </button>
-            </form>
-
-            {generatedInvitationCodes.length > 0 && (
-              <div className="invitation-generated">
-                <div className="invitation-generated-heading">
-                  <div>
-                    <strong>{generatedInvitationCodes.length} codes created for {generatedInvitationCodes[0]?.assignedTo}</strong>
-                    <span>Copy and share the codes. Each one can be redeemed once.</span>
-                  </div>
-                  <button className="button button-outline" type="button" onClick={() => void copyGeneratedInvitationCodes()}>
-                    Copy all codes
-                  </button>
-                </div>
-                <div className="invitation-code-list">
-                  {generatedInvitationCodes.map((invitation) => (
-                    <div key={invitation.id}>
-                      <code>{invitation.code}</code>
-                      <span>{invitation.ticketType === "couple" ? "Couple" : "Single"}</span>
-                      <span>{invitation.allocationType === "vip" ? "VIP" : "Regular"}</span>
-                    </div>
+                  {allocationOptions.map((option) => (
+                    <option key={option.value} value={option.value} disabled={option.disabled}>
+                      {option.label}
+                    </option>
                   ))}
-                </div>
+                </select>
+                <small>Pick an exact table here, or choose auto for first available.</small>
               </div>
-            )}
-
-            <div className="admin-panel-heading invitation-table-heading">
-              <div>
-                <h2>Invitation allocations</h2>
-                <p>One row per code holder. Open an allocation to view and copy available codes.</p>
+              <div className="invitation-modal-actions">
+                <button
+                  className="button button-outline"
+                  type="button"
+                  onClick={() => setShowInvitationModal(false)}
+                  disabled={busy}
+                >
+                  Cancel
+                </button>
+                <button className="button button-gold" type="submit" disabled={busy}>
+                  Generate invitation codes <span aria-hidden="true">-></span>
+                </button>
               </div>
-            </div>
-            {groupedInvitationCodes.length > 0 ? (
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead><tr><th>CODE HOLDER</th><th>TICKETS</th><th>TYPES</th><th>ALLOCATION</th><th>STATUS</th><th>LAST ISSUED</th><th /></tr></thead>
-                  <tbody>
-                    {groupedInvitationCodes.map((group) => (
-                      <tr key={group.assignedTo}>
-                        <td>{group.assignedTo}</td>
-                        <td>{group.codes.length}</td>
-                        <td>{group.ticketSummary}</td>
-                        <td>{group.allocationSummary}</td>
-                        <td>
-                          <span className="admin-status active">{group.availableCount} available</span>
-                          <br />
-                          <span className="admin-status pending">{group.redeemedCount} redeemed</span>
-                          {group.revokedCount > 0 && (
-                            <>
-                              <br />
-                              <span className="admin-status revoked">{group.revokedCount} revoked</span>
-                            </>
-                          )}
-                        </td>
-                        <td>{formatDate(group.latestCreatedAt)}</td>
-                        <td>
-                          <button
-                            className="table-action"
-                            type="button"
-                            onClick={() => void viewAllocatedTickets(group.assignedTo)}
-                          >
-                            View allocated tickets
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : <p className="admin-empty">No invitation codes created yet.</p>}
+            </form>
           </section>
-        )}
-
-        {activeSection === "reservations" && (
-          <section className="admin-panel">
-            <div className="admin-panel-heading">
-              <div>
-                <p className="eyebrow"><span /> GUEST LIST</p>
-                <h2>Reservations</h2>
-              </div>
-              <input
-                className="admin-search"
-                aria-label="Search reservations"
-                placeholder="Search names, code holder, or phone"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            {visibleBookings.length > 0 ? (
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead><tr><th>GUESTS</th><th>CODE HOLDER</th><th>PHONE</th><th>TICKET</th><th>ALLOCATION</th><th>TABLE</th><th>SEATS</th><th>CHECK-IN</th></tr></thead>
-                  <tbody>
-                    {visibleBookings.map((booking) => (
-                      <tr key={booking.id}>
-                        <td>{booking.attendees.map((attendee) => attendee.name).join(" & ") || "—"}</td>
-                        <td>{booking.invitationHolder || "—"}</td>
-                        <td>{booking.phone || "—"}</td>
-                        <td>{booking.ticketType === "couple" ? "Couple" : "Single"}</td>
-                        <td>{booking.allocationType === "vip" ? "VIP" : "Regular"}</td>
-                        <td>{booking.tableNumber === null ? "—" : String(booking.tableNumber).padStart(2, "0")}</td>
-                        <td>{booking.seatAssignments.join(", ") || "—"}</td>
-                        <td><span className={`admin-status ${booking.checkedInAt ? "active" : "pending"}`}>{booking.checkedInAt ? formatDate(booking.checkedInAt) : "Not checked in"}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : <p className="admin-empty">{search ? "No reservations match that search." : "No reservations yet."}</p>}
-          </section>
-        )}
-        {activeSection === "check-ins" && (
-          <section className="admin-panel">
-            <div className="admin-panel-heading">
-              <div>
-                <p className="eyebrow"><span /> ARRIVAL RECORDS</p>
-                <h2>Checked-in guests</h2>
-                <p>Each record is saved when a host confirms a ticket check-in.</p>
-              </div>
-              <input
-                className="admin-search"
-                aria-label="Search check-in records"
-                placeholder="Search guest, table, or code holder"
-                value={checkInSearch}
-                onChange={(event) => setCheckInSearch(event.target.value)}
-              />
-            </div>
-            {visibleCheckIns.length > 0 ? (
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead><tr><th>GUESTS</th><th>CODE HOLDER</th><th>PHONE</th><th>TICKET</th><th>ALLOCATION</th><th>TABLE</th><th>SEATS</th><th>CHECKED IN AT</th></tr></thead>
-                  <tbody>
-                    {visibleCheckIns.map((booking) => (
-                      <tr key={booking.id}>
-                        <td>{booking.attendees.map((attendee) => attendee.name).join(" & ") || "—"}</td>
-                        <td>{booking.invitationHolder || "—"}</td>
-                        <td>{booking.phone || "—"}</td>
-                        <td>{booking.ticketType === "couple" ? "Couple" : "Single"}</td>
-                        <td>{booking.allocationType === "vip" ? "VIP" : "Regular"}</td>
-                        <td>{booking.tableNumber === null ? "—" : String(booking.tableNumber).padStart(2, "0")}</td>
-                        <td>{booking.seatAssignments.join(", ") || "—"}</td>
-                        <td>{formatDate(booking.checkedInAt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p className="admin-empty">
-                {checkInSearch ? "No check-in records match that search." : "No guests have checked in yet."}
-              </p>
-            )}
-          </section>
-        )}
-        {message && <p className="admin-message" role="status">{message}</p>}
-      </section>
+        </div>
+      )}
       {selectedInvitationHolder !== null && (
         <div className="invitation-modal-backdrop">
           <section
@@ -960,22 +1168,23 @@ export default function AdminDashboard() {
                 onClick={closeAllocatedTickets}
                 aria-label="Close allocated tickets"
               >
-                ×
+                X
               </button>
             </div>
 
             {loadingAllocatedCodes ? (
-              <p className="admin-empty">Loading allocated tickets…</p>
+              <p className="admin-empty">Loading allocated tickets...</p>
             ) : allocatedInvitationCodes.length > 0 ? (
               <div className="admin-table-wrap invitation-modal-table">
                 <table className="admin-table">
-                  <thead><tr><th>CODE</th><th>TICKET TYPE</th><th>ALLOCATION</th><th>STATUS</th><th /></tr></thead>
+                  <thead><tr><th>CODE</th><th>TICKET TYPE</th><th>ALLOCATION</th><th>TABLE</th><th>STATUS</th><th /></tr></thead>
                   <tbody>
                     {allocatedInvitationCodes.map((invitation) => (
                       <tr key={invitation.id}>
-                        <td><code>{invitation.code ?? "—"}</code></td>
+                        <td><code>{invitation.code ?? "-"}</code></td>
                         <td>{invitation.ticketType === "couple" ? "Couple" : "Single"}</td>
                         <td>{invitation.allocationType === "vip" ? "VIP" : "Regular"}</td>
+                         <td>{invitation.tableNumber ? String(invitation.tableNumber).padStart(2, "0") : "Auto"}</td>
                         <td>
                           <span className={`admin-status ${invitation.revokedAt ? "revoked" : invitation.redeemedAt ? "pending" : "active"}`}>
                             {invitation.revokedAt
@@ -1031,3 +1240,16 @@ export default function AdminDashboard() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -37,16 +37,23 @@ export async function POST(request: Request) {
 
     const ticketType = snapshot.get("ticketType");
     const allocationType = snapshot.get("allocationType") ?? "regular";
+    const tableNumber = snapshot.get("tableNumber");
     const invitedBy = snapshot.get("assignedTo");
     if (
       (ticketType !== "single" && ticketType !== "couple") ||
       (allocationType !== "vip" && allocationType !== "regular") ||
       typeof invitedBy !== "string" ||
       !invitedBy.trim()
+      || (tableNumber !== undefined && tableNumber !== null && (typeof tableNumber !== "number" || !Number.isInteger(tableNumber)))
     ) {
       throw new Error("The invitation code data is invalid.");
     }
-    return NextResponse.json({ ticketType, allocationType, invitedBy: invitedBy.trim() });
+    return NextResponse.json({
+      ticketType,
+      allocationType,
+      invitedBy: invitedBy.trim(),
+      tableNumber: typeof tableNumber === "number" && Number.isInteger(tableNumber) ? tableNumber : null,
+    });
   } catch (error) {
     if (error instanceof FirebaseConfigurationError) {
       return NextResponse.json({ error: error.message }, { status: 503 });

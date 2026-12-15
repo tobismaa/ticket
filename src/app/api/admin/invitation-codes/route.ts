@@ -18,6 +18,7 @@ type GeneratedInvitation = {
   code: string;
   ticketType: InvitationTicketType;
   allocationType: InvitationAllocationType;
+  tableNumber: number | null;
   id: string;
 };
 
@@ -31,6 +32,7 @@ function createUniqueBatch(
   singleCount: number,
   coupleCount: number,
   allocationType: InvitationAllocationType,
+  tableNumber: number | null,
 ): GeneratedInvitation[] {
   const generated: GeneratedInvitation[] = [];
   const codes = new Set<string>();
@@ -44,7 +46,7 @@ function createUniqueBatch(
       const code = generateInvitationCode();
       if (codes.has(code)) continue;
       codes.add(code);
-      generated.push({ code, ticketType, allocationType, id: hashInvitationCode(code) });
+      generated.push({ code, ticketType, allocationType, tableNumber, id: hashInvitationCode(code) });
       generatedForType += 1;
     }
   }
@@ -77,6 +79,7 @@ export async function GET(request: Request) {
           assignedTo: data.assignedTo,
           ticketType: data.ticketType,
           allocationType: data.allocationType === "vip" ? "vip" : "regular",
+          tableNumber: typeof data.tableNumber === "number" && Number.isInteger(data.tableNumber) ? data.tableNumber : null,
           createdAt: typeof data.createdAt === "string" ? data.createdAt : "",
           redeemedAt: typeof data.redeemedAt === "string" ? data.redeemedAt : null,
           bookingId: typeof data.bookingId === "string" ? data.bookingId : null,
@@ -123,12 +126,24 @@ export async function POST(request: Request) {
 
     const assignedTo = typeof payload.assignedTo === "string" ? payload.assignedTo.trim() : "";
     const allocationType = payload.allocationType;
+    const requestedTableNumber = payload.tableNumber;
     const singleCount = payload.singleCount;
     const coupleCount = payload.coupleCount;
+
+    const tableNumber =
+      requestedTableNumber === undefined || requestedTableNumber === null
+        ? null
+        : typeof requestedTableNumber === "number" && Number.isInteger(requestedTableNumber)
+          ? requestedTableNumber
+          : NaN;
+
     if (
       !assignedTo ||
       assignedTo.length > 60 ||
       (allocationType !== "vip" && allocationType !== "regular") ||
+      (tableNumber !== null && (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 15)) ||
+      (tableNumber !== null && allocationType === "vip" && tableNumber > 3) ||
+      (tableNumber !== null && allocationType === "regular" && tableNumber < 4) ||
       typeof singleCount !== "number" ||
       !Number.isInteger(singleCount) ||
       singleCount < 0 ||
@@ -144,7 +159,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const invitations = createUniqueBatch(singleCount, coupleCount, allocationType);
+    const invitations = createUniqueBatch(singleCount, coupleCount, allocationType, tableNumber);
     const firestore = getFirebaseDatabase();
     const references = invitations.map((invitation) =>
       firestore.collection("invitationCodes").doc(invitation.id),
@@ -154,7 +169,7 @@ export async function POST(request: Request) {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const batch = attempt === 0
         ? invitations
-        : createUniqueBatch(singleCount, coupleCount, allocationType);
+        : createUniqueBatch(singleCount, coupleCount, allocationType, tableNumber);
       const batchReferences = attempt === 0
         ? references
         : batch.map((invitation) =>
@@ -173,6 +188,7 @@ export async function POST(request: Request) {
               assignedTo,
               ticketType: invitation.ticketType,
               allocationType: invitation.allocationType,
+              tableNumber: invitation.tableNumber,
               createdAt,
               redeemedAt: null,
               bookingId: null,
@@ -190,16 +206,17 @@ export async function POST(request: Request) {
               assignedTo,
               ticketType: invitation.ticketType,
               allocationType: invitation.allocationType,
+              tableNumber: invitation.tableNumber,
               createdAt,
             })),
           },
           { status: 201 },
         );
       } catch (error) {
-    const firebaseAccessError = describeFirebaseAccessError(error);
-    if (firebaseAccessError) {
-      return NextResponse.json({ error: firebaseAccessError }, { status: 503 });
-    }
+        const firebaseAccessError = describeFirebaseAccessError(error);
+        if (firebaseAccessError) {
+          return NextResponse.json({ error: firebaseAccessError }, { status: 503 });
+        }
         if (error instanceof InvitationCodeCollisionError) continue;
         throw error;
       }

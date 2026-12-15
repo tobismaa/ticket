@@ -64,6 +64,7 @@ export async function POST(request: Request) {
         assignedTo: data.assignedTo,
         ticketType: data.ticketType,
         allocationType: data.allocationType === "vip" ? "vip" : "regular",
+        tableNumber: typeof data.tableNumber === "number" && Number.isInteger(data.tableNumber) ? data.tableNumber : null,
         createdAt: typeof data.createdAt === "string" ? data.createdAt : "",
         redeemedAt,
         bookingId: typeof data.bookingId === "string" ? data.bookingId : null,

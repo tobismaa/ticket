@@ -1,12 +1,16 @@
 import { connection, NextResponse } from "next/server";
-import { AccessConfigurationError, getActiveHostLabel } from "@/lib/access-control";
+import {
+  AccessConfigurationError,
+  getActiveHostAccessScope,
+  isTableInHostScope,
+} from "@/lib/access-control";
 import { FirebaseConfigurationError, getFirebaseDatabase } from "@/lib/firebase";
 
 export async function GET(request: Request) {
   await connection();
   try {
-    const hostLabel = await getActiveHostLabel(request);
-    if (hostLabel === null) {
+    const hostScope = await getActiveHostAccessScope(request);
+    if (hostScope === null) {
       return NextResponse.json({ error: "Enter an active host access code to continue." }, { status: 401 });
     }
 
@@ -14,6 +18,7 @@ export async function GET(request: Request) {
     const checkedIn = snapshot.docs
       .map((document) => {
         const data = document.data();
+        const tableNumber = typeof data.tableNumber === "number" ? data.tableNumber : null;
         const attendees = Array.isArray(data.attendees)
           ? data.attendees
               .filter((attendee: unknown) =>
@@ -29,17 +34,23 @@ export async function GET(request: Request) {
           attendees,
           ticketType: data.ticketType === "couple" ? "couple" : "single",
           allocationType: data.allocationType === "vip" ? "vip" : "regular",
-          tableNumber: typeof data.tableNumber === "number" ? data.tableNumber : null,
+          tableNumber,
           seatAssignments: Array.isArray(data.seatAssignments)
             ? data.seatAssignments.filter((seat: unknown) => typeof seat === "string")
             : [],
           checkedInAt: typeof data.checkedInAt === "string" ? data.checkedInAt : null,
         };
       })
+      .filter((booking) => isTableInHostScope(booking.tableNumber, hostScope))
       .filter((booking) => booking.checkedInAt)
       .sort((left, right) => (right.checkedInAt ?? "").localeCompare(left.checkedInAt ?? ""));
 
-    return NextResponse.json({ hostLabel, checkedIn });
+    return NextResponse.json({
+      hostLabel: hostScope.label,
+      tableRangeStart: hostScope.tableRangeStart,
+      tableRangeEnd: hostScope.tableRangeEnd,
+      checkedIn,
+    });
   } catch (error) {
     if (error instanceof FirebaseConfigurationError || error instanceof AccessConfigurationError) {
       return NextResponse.json({ error: error.message }, { status: 503 });

@@ -4,7 +4,7 @@ import {
   clearedCookieOptions,
   cookieOptions,
   createHostSession,
-  getActiveHostLabel,
+  getActiveHostAccessScope,
   hashHostAccessCode,
   HOST_COOKIE,
 } from "@/lib/access-control";
@@ -13,11 +13,16 @@ import { FirebaseConfigurationError, getFirebaseDatabase } from "@/lib/firebase"
 export async function GET(request: Request) {
   await connection();
   try {
-    const label = await getActiveHostLabel(request);
-    if (label === null) {
+    const activeHost = await getActiveHostAccessScope(request);
+    if (activeHost === null) {
       return NextResponse.json({ authorized: false }, { status: 401 });
     }
-    return NextResponse.json({ authorized: true, label });
+    return NextResponse.json({
+      authorized: true,
+      label: activeHost.label,
+      tableRangeStart: activeHost.tableRangeStart,
+      tableRangeEnd: activeHost.tableRangeEnd,
+    });
   } catch (error) {
     if (error instanceof FirebaseConfigurationError || error instanceof AccessConfigurationError) {
       return NextResponse.json({ error: error.message }, { status: 503 });
@@ -50,7 +55,21 @@ export async function POST(request: Request) {
     }
 
     const session = createHostSession(codeId);
-    const response = NextResponse.json({ authorized: true, label: codeSnapshot.get("label") });
+    const label = codeSnapshot.get("label");
+    const tableRangeStart = codeSnapshot.get("tableRangeStart");
+    const tableRangeEnd = codeSnapshot.get("tableRangeEnd");
+    const response = NextResponse.json({
+      authorized: true,
+      label: typeof label === "string" ? label : "Host",
+      tableRangeStart:
+        typeof tableRangeStart === "number" && Number.isInteger(tableRangeStart)
+          ? tableRangeStart
+          : null,
+      tableRangeEnd:
+        typeof tableRangeEnd === "number" && Number.isInteger(tableRangeEnd)
+          ? tableRangeEnd
+          : null,
+    });
     response.cookies.set(HOST_COOKIE, session.value, cookieOptions(session.maxAge));
     return response;
   } catch (error) {

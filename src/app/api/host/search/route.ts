@@ -1,13 +1,15 @@
 import { connection, NextResponse } from "next/server";
 import {
   AccessConfigurationError,
-  getActiveHostLabel,
+  getActiveHostAccessScope,
+  isTableInHostScope,
 } from "@/lib/access-control";
 import { FirebaseConfigurationError, getFirebaseDatabase } from "@/lib/firebase";
 
 type BookingSuggestion = {
   ticketCode: string;
   phone: string;
+  tableNumber: number | null;
   checkedInAt: string | null;
   attendees: Array<{ name: string }>;
 };
@@ -20,8 +22,8 @@ export async function GET(request: Request) {
   await connection();
 
   try {
-    const hostLabel = await getActiveHostLabel(request);
-    if (hostLabel === null) {
+    const hostScope = await getActiveHostAccessScope(request);
+    if (hostScope === null) {
       return NextResponse.json({ error: "Enter an active host access code to continue." }, { status: 401 });
     }
 
@@ -41,6 +43,13 @@ export async function GET(request: Request) {
       const data = document.data();
       const phone = typeof data.phone === "string" ? data.phone : "";
       const phoneDigits = normalizePhone(phone);
+      const tableNumber =
+        typeof data.tableNumber === "number" && Number.isInteger(data.tableNumber)
+          ? data.tableNumber
+          : null;
+      if (!isTableInHostScope(tableNumber, hostScope)) {
+        continue;
+      }
       const attendees = Array.isArray(data.attendees)
         ? data.attendees
             .filter((attendee: unknown) =>
@@ -59,6 +68,7 @@ export async function GET(request: Request) {
       matches.push({
         ticketCode: document.id,
         phone,
+        tableNumber,
         checkedInAt: typeof data.checkedInAt === "string" ? data.checkedInAt : null,
         attendees,
       });

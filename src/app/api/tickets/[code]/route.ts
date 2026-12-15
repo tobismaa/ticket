@@ -1,5 +1,9 @@
 import { connection, NextResponse } from "next/server";
-import { AccessConfigurationError, getActiveHostLabel } from "@/lib/access-control";
+import {
+  AccessConfigurationError,
+  getActiveHostAccessScope,
+  isTableInHostScope,
+} from "@/lib/access-control";
 import { FirebaseConfigurationError, getFirebaseDatabase } from "@/lib/firebase";
 
 type BookingDocument = {
@@ -43,8 +47,10 @@ export async function GET(
     return NextResponse.json({ error: "This ticket code is not valid." }, { status: 400 });
   }
 
+  let hostScope: Awaited<ReturnType<typeof getActiveHostAccessScope>> = null;
   try {
-    if ((await getActiveHostLabel(_request)) === null) {
+    hostScope = await getActiveHostAccessScope(_request);
+    if (hostScope === null) {
       return NextResponse.json({ error: "Enter an active host access code to continue." }, { status: 401 });
     }
   } catch (error) {
@@ -56,10 +62,17 @@ export async function GET(
   }
 
   try {
+    if (hostScope === null) {
+      return NextResponse.json({ error: "Enter an active host access code to continue." }, { status: 401 });
+    }
     const booking = await findBooking(code);
     if (!booking) {
       return NextResponse.json({ error: "No reservation matches this ticket." }, { status: 404 });
     }
+    if (!isTableInHostScope(booking.tableNumber, hostScope)) {
+      return NextResponse.json({ error: "This reservation is outside your assigned table range." }, { status: 403 });
+    }
+
     return NextResponse.json(booking);
   } catch (error) {
     if (error instanceof FirebaseConfigurationError || error instanceof AccessConfigurationError) {
@@ -82,8 +95,10 @@ export async function POST(
     return NextResponse.json({ error: "This ticket code is not valid." }, { status: 400 });
   }
 
+  let hostScope: Awaited<ReturnType<typeof getActiveHostAccessScope>> = null;
   try {
-    if ((await getActiveHostLabel(_request)) === null) {
+    hostScope = await getActiveHostAccessScope(_request);
+    if (hostScope === null) {
       return NextResponse.json({ error: "Enter an active host access code to continue." }, { status: 401 });
     }
   } catch (error) {
@@ -95,6 +110,9 @@ export async function POST(
   }
 
   try {
+    if (hostScope === null) {
+      return NextResponse.json({ error: "Enter an active host access code to continue." }, { status: 401 });
+    }
     const firestore = getFirebaseDatabase();
     const bookingReference = firestore.collection("bookings").doc(code);
 
@@ -105,6 +123,9 @@ export async function POST(
       }
 
       const currentBooking = normalizeBooking(snapshot.data() as BookingDocument);
+      if (!isTableInHostScope(currentBooking.tableNumber, hostScope)) {
+        throw new Error("This reservation is outside your assigned table range.");
+      }
       if (currentBooking.checkedInAt) {
         return { booking: currentBooking, alreadyCheckedIn: true };
       }
@@ -126,6 +147,9 @@ export async function POST(
       alreadyCheckedIn: result.alreadyCheckedIn,
     });
   } catch (error) {
+    if (error instanceof Error && error.message === "This reservation is outside your assigned table range.") {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
     if (error instanceof FirebaseConfigurationError || error instanceof AccessConfigurationError) {
       return NextResponse.json({ error: error.message }, { status: 503 });
     }
