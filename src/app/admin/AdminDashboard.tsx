@@ -672,7 +672,7 @@ export default function AdminDashboard() {
 
         <div className="admin-sidebar-footer">
           <span className="admin-sidebar-date">SATURDAY - DECEMBER 26, 2026</span>
-          <a href="/host">Host check-in <span aria-hidden="true">-></span></a>
+          <a href="/host">Host check-in <span aria-hidden="true">-&gt;</span></a>
           <button type="button" onClick={() => void closeAdmin()} disabled={busy}>
             Close admin area
           </button>
@@ -728,7 +728,7 @@ export default function AdminDashboard() {
                 <h2>Reservations</h2>
                 <p>{dashboard?.stats.totalBookings ?? 0} bookings - {dashboard?.stats.totalGuests ?? 0} guests</p>
                 <button className="table-action" type="button" onClick={() => navigateSection("reservations")}>
-                  Open guest list <span aria-hidden="true">-></span>
+                  Open guest list <span aria-hidden="true">-&gt;</span>
                 </button>
               </article>
               <article className="admin-overview-card">
@@ -736,7 +736,7 @@ export default function AdminDashboard() {
                 <h2>Check-ins</h2>
                 <p>{dashboard?.stats.checkedInBookings ?? 0} tickets - {dashboard?.stats.checkedInGuests ?? 0} guests checked in</p>
                 <button className="table-action" type="button" onClick={() => navigateSection("check-ins")}>
-                  View check-in records <span aria-hidden="true">-></span>
+                  View check-in records <span aria-hidden="true">-&gt;</span>
                 </button>
               </article>
               <article className="admin-overview-card">
@@ -744,7 +744,7 @@ export default function AdminDashboard() {
                 <h2>Host access</h2>
                 <p>{codes.filter((code) => !code.revokedAt).length} active access codes</p>
                 <button className="table-action" type="button" onClick={() => navigateSection("host-access")}>
-                  Manage host codes <span aria-hidden="true">-></span>
+                  Manage host codes <span aria-hidden="true">-&gt;</span>
                 </button>
               </article>
               <article className="admin-overview-card">
@@ -752,7 +752,7 @@ export default function AdminDashboard() {
                 <h2>Invitation codes</h2>
                 <p>{invitationCodes.filter((code) => !code.revokedAt && !code.redeemedAt).length} available codes</p>
                 <button className="table-action" type="button" onClick={() => navigateSection("invitations")}>
-                  Generate invitations <span aria-hidden="true">-></span>
+                  Generate invitations <span aria-hidden="true">-&gt;</span>
                 </button>
               </article>
             </div>
@@ -806,7 +806,7 @@ export default function AdminDashboard() {
                   required
                 />
               </div>
-              <button className="button button-gold" type="submit" disabled={busy}>Generate host code <span aria-hidden="true">-></span></button>
+              <button className="button button-gold" type="submit" disabled={busy}>Generate host code <span aria-hidden="true">-&gt;</span></button>
             </form>
             {newCode && (
               <div className="generated-code">
@@ -863,7 +863,7 @@ export default function AdminDashboard() {
                 onClick={() => setShowInvitationModal(true)}
                 disabled={busy}
               >
-                Generate guest invitation codes <span aria-hidden="true">-></span>
+                Generate guest invitation codes <span aria-hidden="true">-&gt;</span>
               </button>
             </div>
 
@@ -1141,7 +1141,7 @@ export default function AdminDashboard() {
                   Cancel
                 </button>
                 <button className="button button-gold" type="submit" disabled={busy}>
-                  Generate invitation codes <span aria-hidden="true">-></span>
+                  Generate invitation codes <span aria-hidden="true">-&gt;</span>
                 </button>
               </div>
             </form>
