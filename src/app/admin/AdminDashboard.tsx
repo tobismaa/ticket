@@ -99,6 +99,7 @@ export default function AdminDashboard() {
   const [selectedInvitationHolder, setSelectedInvitationHolder] = useState<string | null>(null);
   const [showRevokedTickets, setShowRevokedTickets] = useState(false);
   const [showInvitationModal, setShowInvitationModal] = useState(false);
+  const [selectedTableNumberForGuests, setSelectedTableNumberForGuests] = useState<number | null>(null);
   const [allocatedInvitationCodes, setAllocatedInvitationCodes] = useState<AllocatedInvitationCode[]>([]);
   const [loadingAllocatedCodes, setLoadingAllocatedCodes] = useState(false);
   const [allocatedCodesError, setAllocatedCodesError] = useState("");
@@ -266,6 +267,13 @@ export default function AdminDashboard() {
     () => allocatedInvitationCodes.filter((invitation) => Boolean(invitation.revokedAt)),
     [allocatedInvitationCodes],
   );
+
+  const selectedTableBookings = useMemo(() => {
+    if (selectedTableNumberForGuests === null) return [];
+    return (dashboard?.bookings ?? [])
+      .filter((booking) => booking.tableNumber === selectedTableNumberForGuests)
+      .sort((left, right) => left.invitationHolder.localeCompare(right.invitationHolder));
+  }, [dashboard, selectedTableNumberForGuests]);
 
   async function openAdmin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -616,6 +624,14 @@ export default function AdminDashboard() {
     setActiveSection(section);
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (section === "check-ins") void refresh();
+  }
+
+  function viewTableGuests(tableNumber: number) {
+    setSelectedTableNumberForGuests(tableNumber);
+  }
+
+  function closeTableGuests() {
+    setSelectedTableNumberForGuests(null);
   }
 
   if (authorized !== true) {
@@ -988,7 +1004,7 @@ export default function AdminDashboard() {
             {tableStatus.length > 0 ? (
               <div className="admin-table-wrap">
                 <table className="admin-table">
-                  <thead><tr><th>TABLE</th><th>ALLOCATION</th><th>OCCUPIED</th><th>LEFT</th><th>CAPACITY</th></tr></thead>
+                  <thead><tr><th>TABLE</th><th>ALLOCATION</th><th>OCCUPIED</th><th>LEFT</th><th>CAPACITY</th><th>ACTION</th></tr></thead>
                   <tbody>
                     {tableStatus.map((table) => (
                       <tr key={table.tableNumber}>
@@ -997,6 +1013,15 @@ export default function AdminDashboard() {
                         <td>{table.used}</td>
                         <td>{table.left}</td>
                         <td>{table.capacity}</td>
+                        <td>
+                          <button
+                            className="table-action"
+                            type="button"
+                            onClick={() => viewTableGuests(table.tableNumber)}
+                          >
+                            View guests
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1357,6 +1382,68 @@ export default function AdminDashboard() {
                 }
               >
                 Copy available codes
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {selectedTableNumberForGuests !== null && (
+        <div className="invitation-modal-backdrop">
+          <section
+            className="invitation-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="table-guests-title"
+          >
+            <div className="invitation-modal-header">
+              <div>
+                <p className="eyebrow"><span /> TABLE DETAILS</p>
+                <h2 id="table-guests-title">
+                  Table {String(selectedTableNumberForGuests).padStart(2, "0")} guests
+                </h2>
+                <p>
+                  Names and card holder information for everyone assigned to this table.
+                </p>
+              </div>
+              <button
+                className="invitation-modal-close"
+                type="button"
+                onClick={closeTableGuests}
+                aria-label="Close table guests"
+              >
+                X
+              </button>
+            </div>
+
+            {selectedTableBookings.length > 0 ? (
+              <div className="admin-table-wrap invitation-modal-table">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>GUESTS</th>
+                      <th>CARD HOLDER</th>
+                      <th>PHONE</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedTableBookings.map((booking) => (
+                      <tr key={booking.id}>
+                        <td>{booking.attendees.map((attendee) => attendee.name).join(" & ") || "-"}</td>
+                        <td>{booking.invitationHolder || "-"}</td>
+                        <td>{booking.phone || "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="admin-empty">No guests are currently assigned to this table.</p>
+            )}
+
+            <div className="invitation-modal-actions">
+              <button className="button button-outline" type="button" onClick={closeTableGuests}>
+                Close
               </button>
             </div>
           </section>
