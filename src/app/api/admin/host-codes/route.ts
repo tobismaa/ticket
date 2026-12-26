@@ -113,45 +113,16 @@ export async function POST(request: Request) {
     const createdAt = new Date().toISOString();
     const firestore = getFirebaseDatabase();
     const codes = firestore.collection("hostAccessCodes");
-    const assignmentLock = firestore.collection("systemState").doc("hostTableAssignments");
     const codeReference = codes.doc(hashHostAccessCode(accessCode));
     const encryptedCode = encryptHostAccessCode(accessCode);
-    const conflictingHost = await firestore.runTransaction(async (transaction) => {
-      await transaction.get(assignmentLock);
-      const existingCodes = await transaction.get(codes);
-      const conflict = existingCodes.docs.find((document) => {
-        const existing = document.data();
-        if (existing.revokedAt) return false;
-
-        const hasRange = Number.isInteger(existing.tableRangeStart) && Number.isInteger(existing.tableRangeEnd);
-        const existingStart = hasRange ? existing.tableRangeStart : MIN_TABLE;
-        const existingEnd = hasRange ? existing.tableRangeEnd : MAX_TABLE;
-        return (rawStart ?? MIN_TABLE) <= existingEnd && existingStart <= (rawEnd ?? MAX_TABLE);
-      });
-
-      if (conflict) {
-        const existing = conflict.data();
-        return typeof existing.label === "string" && existing.label ? existing.label : "another host";
-      }
-
-      transaction.set(assignmentLock, { updatedAt: createdAt });
-      transaction.create(codeReference, {
-        label,
-        tableRangeStart: rawStart,
-        tableRangeEnd: rawEnd,
-        createdAt,
-        revokedAt: null,
-        encryptedCode,
-      });
-      return null;
+    await codeReference.create({
+      label,
+      tableRangeStart: rawStart,
+      tableRangeEnd: rawEnd,
+      createdAt,
+      revokedAt: null,
+      encryptedCode,
     });
-
-    if (conflictingHost) {
-      return NextResponse.json(
-        { error: `Some tables in this range are already assigned to ${conflictingHost}. Choose another range or revoke the existing host code.` },
-        { status: 409 },
-      );
-    }
 
     return NextResponse.json(
       { accessCode, label, tableRangeStart: rawStart, tableRangeEnd: rawEnd, createdAt },

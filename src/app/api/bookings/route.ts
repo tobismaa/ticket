@@ -7,6 +7,7 @@ import {
   hashInvitationCode,
   normalizeInvitationCode,
 } from "@/lib/invitation-codes";
+import { SEAT_LETTERS } from "@/lib/seating";
 
 const TABLE_CAPACITY = 10;
 const VIP_TABLES = [1, 2, 3];
@@ -227,10 +228,24 @@ export async function POST(request: Request) {
           409,
         );
       }
-      const firstSeatIndex = seatCounts[String(tableNumber)];
-      const seatAssignments = guests.map(
-        (_, index) => `${tableNumber}${String.fromCharCode(97 + firstSeatIndex + index)}`,
+      const tableBookings = await transaction.get(
+        firestore.collection("bookings").where("tableNumber", "==", tableNumber),
       );
+      const occupiedSeats = new Set(
+        tableBookings.docs.flatMap((booking) => {
+          const seats = booking.get("seatAssignments");
+          return Array.isArray(seats) ? seats : [];
+        }),
+      );
+      const seatAssignments: string[] = [];
+      for (const letter of SEAT_LETTERS) {
+        if (seatAssignments.length === guests.length) break;
+        const seat = `${tableNumber}${letter}`;
+        if (!occupiedSeats.has(seat)) seatAssignments.push(seat);
+      }
+      if (seatAssignments.length < guests.length) {
+        throw new InvitationRedemptionError(`No seats remain for table ${tableNumber}.`, 409);
+      }
       seatCounts[String(tableNumber)] += guests.length;
 
       transaction.create(bookingReference, {

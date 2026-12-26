@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 type Booking = {
   id: string;
@@ -69,6 +69,28 @@ type TableStatus = {
   left: number;
 };
 
+type SeatingBooking = {
+  id: string;
+  guests: string[];
+  invitationHolder: string;
+  phone: string;
+  ticketType: "single" | "couple";
+  allocationType: "vip" | "regular";
+  tableNumber: number | null;
+  seatAssignments: string[];
+  checkedInAt: string | null;
+};
+
+type SeatingTable = {
+  tableNumber: number;
+  allocationType: "vip" | "regular";
+  freeSeats: string[];
+};
+
+type SeatDraft = { tableNumber: number; seats: string[] };
+
+type AdminSection = "overview" | "reservations" | "check-ins" | "host-access" | "invitations" | "tables" | "seating";
+
 type ApiError = { error?: string };
 
 async function responseError<T>(response: Response, fallback: string): Promise<T> {
@@ -117,10 +139,15 @@ export default function AdminDashboard() {
   const [generatedInvitationCodes, setGeneratedInvitationCodes] = useState<GeneratedInvitationCode[]>([]);
   const [search, setSearch] = useState("");
   const [checkInSearch, setCheckInSearch] = useState("");
-  const [activeSection, setActiveSection] = useState<"overview" | "reservations" | "check-ins" | "host-access" | "invitations" | "tables">("overview");
+  const [activeSection, setActiveSection] = useState<AdminSection>("overview");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [invitationCodeToRevoke, setInvitationCodeToRevoke] = useState<AllocatedInvitationCode | null>(null);
+  const [seatingBookings, setSeatingBookings] = useState<SeatingBooking[]>([]);
+  const [seatingTables, setSeatingTables] = useState<SeatingTable[]>([]);
+  const [seatingSearch, setSeatingSearch] = useState("");
+  const [editingSeatBookingId, setEditingSeatBookingId] = useState<string | null>(null);
+  const [seatDraft, setSeatDraft] = useState<SeatDraft>({ tableNumber: 0, seats: [] });
 
   async function loadDashboard() {
     const [summaryResponse, codesResponse, invitationCodesResponse, tablesResponse] = await Promise.all([
@@ -612,6 +639,9 @@ export default function AdminDashboard() {
       setShowInvitationModal(false);
       setNewCode("");
       setGeneratedInvitationCodes([]);
+      setSeatingBookings([]);
+      setSeatingTables([]);
+      setEditingSeatBookingId(null);
       setMessage("");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Admin access could not be closed.");
@@ -620,10 +650,100 @@ export default function AdminDashboard() {
     }
   }
 
-  function navigateSection(section: "overview" | "reservations" | "check-ins" | "host-access" | "invitations" | "tables") {
+  function navigateSection(section: AdminSection) {
     setActiveSection(section);
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (section === "check-ins") void refresh();
+    if (section === "seating") void refreshSeating();
+  }
+
+  async function loadSeating() {
+    const response = await fetch("/api/admin/seating");
+    const result = await responseError<{ bookings: SeatingBooking[]; tables: SeatingTable[] }>(
+      response,
+      "Seating could not be loaded.",
+    );
+    setSeatingBookings(result.bookings);
+    setSeatingTables(result.tables);
+  }
+
+  async function refreshSeating() {
+    try {
+      await loadSeating();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Seating could not be loaded.");
+    }
+  }
+
+  function availableSeatsFor(booking: SeatingBooking, tableNumber: number) {
+    const table = seatingTables.find((item) => item.tableNumber === tableNumber);
+    if (!table) return [];
+    const ownSeats = booking.tableNumber === tableNumber ? booking.seatAssignments : [];
+    return Array.from(new Set([...table.freeSeats, ...ownSeats])).sort();
+  }
+
+  function seatTableOptionsFor(booking: SeatingBooking) {
+    return seatingTables.filter(
+      (table) =>
+        table.tableNumber === seatDraft.tableNumber ||
+        availableSeatsFor(booking, table.tableNumber).length >= booking.guests.length,
+    );
+  }
+
+  function guestSeatOptionsFor(booking: SeatingBooking, guestIndex: number) {
+    const current = seatDraft.seats[guestIndex];
+    return availableSeatsFor(booking, seatDraft.tableNumber).filter(
+      (seat) => seat === current || !seatDraft.seats.includes(seat),
+    );
+  }
+
+  function cancelEditingSeats() {
+    setEditingSeatBookingId(null);
+  }
+
+  function startEditingSeats(booking: SeatingBooking) {
+    const tableNumber = booking.tableNumber ?? seatingTables[0]?.tableNumber ?? 0;
+    const hasFullSeatData = booking.seatAssignments.length === booking.guests.length;
+    setEditingSeatBookingId(booking.id);
+    setSeatDraft({
+      tableNumber,
+      seats: hasFullSeatData ? [...booking.seatAssignments] : booking.guests.map(() => ""),
+    });
+  }
+
+  function changeSeatDraftTable(booking: SeatingBooking, tableNumber: number) {
+    const options = availableSeatsFor(booking, tableNumber);
+    setSeatDraft({
+      tableNumber,
+      seats: booking.guests.map((_, index) => options[index] ?? ""),
+    });
+  }
+
+  function changeSeatDraftSeat(guestIndex: number, seat: string) {
+    setSeatDraft((draft) => ({
+      ...draft,
+      seats: draft.seats.map((current, index) => (index === guestIndex ? seat : current)),
+    }));
+  }
+
+  async function saveSeats(booking: SeatingBooking) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/admin/seating/${encodeURIComponent(booking.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seatAssignments: seatDraft.seats }),
+      });
+      await responseError(response, "The seats could not be changed.");
+      setEditingSeatBookingId(null);
+      setMessage("Seats updated.");
+      await Promise.all([loadSeating(), loadDashboard()]);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The seats could not be changed.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function viewTableGuests(tableNumber: number) {
@@ -721,6 +841,14 @@ export default function AdminDashboard() {
           >
             <span>06</span>Tables
           </button>
+          <button
+            type="button"
+            className={activeSection === "seating" ? "active" : ""}
+            aria-pressed={activeSection === "seating"}
+            onClick={() => navigateSection("seating")}
+          >
+            <span>07</span>Seating
+          </button>
         </nav>
 
         <div className="admin-sidebar-footer">
@@ -742,7 +870,8 @@ export default function AdminDashboard() {
                   activeSection === "check-ins" ? <>Check-in <em>records.</em></> :
                     activeSection === "host-access" ? <>Host <em>access.</em></> :
                       activeSection === "invitations" ? <>Invitation <em>codes.</em></> :
-                        <>Table <em>status.</em></>}
+                        activeSection === "seating" ? <>Seat <em>assignments.</em></> :
+                          <>Table <em>status.</em></>}
             </h1>
             <p>
               {activeSection === "overview"
@@ -755,7 +884,9 @@ export default function AdminDashboard() {
                       ? "Create and manage the codes used by event staff."
                       : activeSection === "invitations"
                         ? "Generate single-use guest invitation codes and track redemptions."
-                        : "View all tables, occupied seats, and seats remaining."}
+                        : activeSection === "seating"
+                          ? "Move guests to any free seat at a table that matches their allocation."
+                          : "View all tables, occupied seats, and seats remaining."}
             </p>
           </div>
           <div className="admin-actions">
@@ -818,7 +949,7 @@ export default function AdminDashboard() {
               <div>
                 <p className="eyebrow"><span /> STAFF ACCESS</p>
                 <h2>Host access codes</h2>
-                <p>Each table can only be assigned to one active host. Revoke a host code to reassign its tables.</p>
+                <p>Multiple hosts can share the same table or table range. Each host code grants access only to its assigned tables.</p>
               </div>
             </div>
             <form className="admin-code-form" onSubmit={generateCode}>
@@ -1032,6 +1163,122 @@ export default function AdminDashboard() {
             )}
           </section>
         )}
+        {activeSection === "seating" && (
+          <section className="admin-panel">
+            <div className="admin-panel-heading invitation-table-heading">
+              <div>
+                <p className="eyebrow"><span /> SEATING</p>
+                <h2>Guest seats</h2>
+                <p>Change a booking&apos;s table or seats. Moving to a VIP or regular table also changes the booking&apos;s allocation. A booking&apos;s guests always sit at one table.</p>
+              </div>
+              <div className="admin-actions">
+                <input
+                  className="admin-search"
+                  type="search"
+                  placeholder="Search guest, host, phone, or seat"
+                  value={seatingSearch}
+                  onChange={(event) => setSeatingSearch(event.target.value)}
+                />
+                <button className="button button-outline" type="button" onClick={() => void refreshSeating()} disabled={busy}>
+                  Refresh seats
+                </button>
+              </div>
+            </div>
+            {seatingBookings.length > 0 ? (
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead><tr><th>GUESTS</th><th>HOST</th><th>ALLOCATION</th><th>TABLE</th><th>SEATS</th><th>CHECK-IN</th><th>ACTION</th></tr></thead>
+                  <tbody>
+                    {seatingBookings
+                      .filter((booking) => {
+                        const query = seatingSearch.trim().toLowerCase();
+                        if (!query) return true;
+                        return [booking.guests.join(" "), booking.invitationHolder, booking.phone, booking.seatAssignments.join(" ")]
+                          .join(" ")
+                          .toLowerCase()
+                          .includes(query);
+                      })
+                      .map((booking) => {
+                        const isEditing = editingSeatBookingId === booking.id;
+                        const tableOptions = isEditing ? seatTableOptionsFor(booking) : [];
+                        return (
+                          <Fragment key={booking.id}>
+                            <tr>
+                              <td>{booking.guests.join(", ")}</td>
+                              <td>{booking.invitationHolder}</td>
+                              <td>{booking.allocationType === "vip" ? "VIP" : "Regular"}</td>
+                              <td>{booking.tableNumber ? String(booking.tableNumber).padStart(2, "0") : "-"}</td>
+                              <td>{booking.seatAssignments.join(", ") || "-"}</td>
+                              <td>{booking.checkedInAt ? "Checked in" : "Not yet"}</td>
+                              <td>
+                                <button
+                                  className="table-action"
+                                  type="button"
+                                  onClick={() => (isEditing ? cancelEditingSeats() : startEditingSeats(booking))}
+                                  disabled={busy}
+                                >
+                                  {isEditing ? "Close" : "Change seats"}
+                                </button>
+                              </td>
+                            </tr>
+                            {isEditing && (
+                              <tr>
+                                <td colSpan={7}>
+                                  <div className="admin-code-form">
+                                    <div>
+                                      <label htmlFor={`seat-table-${booking.id}`}>Table</label>
+                                      <select
+                                        id={`seat-table-${booking.id}`}
+                                        value={seatDraft.tableNumber}
+                                        onChange={(event) => changeSeatDraftTable(booking, Number(event.target.value))}
+                                      >
+                                        {tableOptions.map((table) => (
+                                          <option key={table.tableNumber} value={table.tableNumber}>
+                                            Table {String(table.tableNumber).padStart(2, "0")} · {table.allocationType === "vip" ? "VIP" : "Regular"}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                    {booking.guests.map((guest, guestIndex) => (
+                                      <div key={`${booking.id}-${guestIndex}`}>
+                                        <label htmlFor={`seat-${booking.id}-${guestIndex}`}>{guest}</label>
+                                        <select
+                                          id={`seat-${booking.id}-${guestIndex}`}
+                                          value={seatDraft.seats[guestIndex] ?? ""}
+                                          onChange={(event) => changeSeatDraftSeat(guestIndex, event.target.value)}
+                                        >
+                                          <option value="">Select seat</option>
+                                          {guestSeatOptionsFor(booking, guestIndex).map((seat) => (
+                                            <option key={seat} value={seat}>{seat}</option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                    ))}
+                                    <div>
+                                      <button
+                                        className="button button-gold"
+                                        type="button"
+                                        onClick={() => void saveSeats(booking)}
+                                        disabled={busy || seatDraft.seats.some((seat) => !seat)}
+                                      >
+                                        Save seats
+                                      </button>
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="admin-empty">No bookings with seat data yet.</p>
+            )}
+          </section>
+        )}
         {activeSection === "reservations" && (
           <section className="admin-panel">
             <div className="admin-panel-heading">
@@ -1039,13 +1286,18 @@ export default function AdminDashboard() {
                 <p className="eyebrow"><span /> GUEST LIST</p>
                 <h2>Reservations</h2>
               </div>
-              <input
-                className="admin-search"
-                aria-label="Search reservations"
-                placeholder="Search names, code holder, or phone"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
+              <div className="admin-actions">
+                <a className="button button-outline" href="/api/admin/reservations/export" download>
+                  Export Excel
+                </a>
+                <input
+                  className="admin-search"
+                  aria-label="Search reservations"
+                  placeholder="Search names, code holder, or phone"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
             </div>
             {visibleBookings.length > 0 ? (
               <div className="admin-table-wrap">
